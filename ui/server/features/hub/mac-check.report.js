@@ -41,6 +41,18 @@ function readOld(file) {
 export function saveReport(dir, text, at, save) {
   const old = readOld(path.join(dir, "report.txt"));
   if (old === null) return false;
-  if (old && !save(dir, freeName(dir, datedName(old, at)), old)) return false;
+  const kept = old && readOld(path.join(dir, datedName(old, at))) === old; // keepDated made it (#326)
+  if (old && !kept && !save(dir, freeName(dir, datedName(old, at)), old)) return false;
   return save(dir, "report.txt", text);
+}
+
+/** This report's own dated copy, made now (#326 F3: before its weekly card), with `save`; its file
+ * name, or null when it could not be written. A copy with the same text is not written twice.
+ * @param {string} dir @param {string} text @param {number} at
+ * @param {(dir: string, name: string, text: string) => boolean} save @returns {string | null} */
+export function keepDated(dir, text, at, save) {
+  const name = datedName(text, at);
+  if (readOld(path.join(dir, name)) === text) return name;
+  const free = freeName(dir, name);
+  return save(dir, free, text) ? free : null;
 }

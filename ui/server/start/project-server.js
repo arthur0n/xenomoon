@@ -55,6 +55,7 @@ import { liveSessions, nextActivity, onStatusChange } from "../core/registry.js"
 import { saveAllChats } from "../core/chat-store.js";
 import { releaseHeldRetries } from "../core/stream.js";
 import { makeContinuePost, makePausePost, readPause } from "../features/tasks/pause.js";
+import { makeWeeklyCardPost, resumeWeeklyCards } from "../features/tasks/weekly-card.run.js";
 import { broadcastBoard, stopSessionByKey } from "../core/connection.js";
 import { reclaimPortIfBusy } from "../core/http/port.js";
 import { handleConnection, startSession } from "../core/session.js";
@@ -296,6 +297,9 @@ const sessionNames = makeSessionNames({
   paused: () => !!readPause(PROJECT_DIR),
 });
 
+// A weekly card left in progress by a stop of this server waits again for the button (#326).
+resumeWeeklyCards();
+
 /** Simple GET endpoints: url → data producer. Keeps the main handler under the
  * complexity cap by replacing N if-branches with a single lookup.
  * @type {Record<string, () => unknown>} */
@@ -345,6 +349,8 @@ const POST_ROUTES = {
     resume: (id, keyHash) => startSession({ resumeId: id, keyHash }), // the tab with the old key gets it back
     run: SERVER_RUN,
   }),
+  // The hub's weekly card (#326): put on this project's board once (409 for another project).
+  "/api/weekly-card": makeWeeklyCardPost({ projectDir: PROJECT_DIR, broadcast: broadcastBoard }),
   // Legacy per-agent aliases — kept one release so old callers keep working; the
   // portal speaks only the generic /api/agents/:id/* form (see agents-http.js).
   "/api/hermes/check": (req, res) => {

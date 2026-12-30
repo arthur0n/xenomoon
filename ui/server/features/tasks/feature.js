@@ -19,6 +19,7 @@ import { selfRetryPending } from "./flow-blocked.js";
 import { proofNudge, proofStartable } from "./proof-run.js";
 import { recordProofStart } from "./tasks-store.proof-run.js";
 import { restoreOtherWaitsOnBoard } from "./tasks-store.wait.restore.js";
+import { fileWeekly } from "./weekly-card.run.js";
 
 /** @type {import("../../core/feature-port.js").TasksFeature} */
 export const tasksFeature = {
@@ -48,4 +49,5 @@ export const tasksFeature = {
   proofNudge,
   recordProofStart,
   restoreOtherWaits: restoreOtherWaitsOnBoard,
+  fileWeekly: (card, broadcast) => fileWeekly(card, broadcast),
 };

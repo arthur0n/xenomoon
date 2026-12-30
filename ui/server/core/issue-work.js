@@ -21,6 +21,7 @@ const registryLive = (key) => findByKey(key) !== undefined;
 export const openQuestionOn = (t, n, holder) =>
   t.kind === "question" &&
   t.status !== "done" &&
+  !t.weekly && // the weekly card (#326) waits on the board and holds no issue's work
   (t.issue == null ? !t.askedBy || !holder || t.askedBy === holder : String(t.issue) === n);
 
 /** The issue of an open flow task that is mid-work: its state known, not a step where op next

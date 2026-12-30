@@ -25,7 +25,8 @@
  * @property {() => Task[]} readTasks
  * @property {() => BoardRead} readTasksChecked the board, or `{ ok: false }` when it is there but unreadable (#192)
  * @property {(op: TaskOp, now: string, origin?: OpOrigin) => Task[]} applyOp
- * @property {(op: TaskOp, now: string, origin?: OpOrigin) => { list: Task[], error?: string, info?: string, accept?: { issue: string, card: string, head: string, counts: import("../../lib/merge-decision.js").ReviewCounts, why?: string }, removal?: { outcome: "removed" | "kept" | "stale", card?: string } }} applyTaskOp `removal`: what the owner's answer on a removal card did (#296)
+ * @property {(op: TaskOp, now: string, origin?: OpOrigin) => { list: Task[], error?: string, info?: string, accept?: { issue: string, card: string, head: string, counts: import("../../lib/merge-decision.js").ReviewCounts, why?: string }, removal?: { outcome: "removed" | "kept" | "stale", card?: string }, weekly?: string }} applyTaskOp `removal`: what the owner's answer on a removal card did (#296); `weekly`: the weekly card whose ticked findings are to be filed (#326)
+ * @property {(card: string, broadcast: (obj: { type: "tasks", tasks: Task[] }) => void) => Promise<void>} fileWeekly file the ticked findings of weekly card `card` (#326), the board sent with `broadcast` after each change
  * @property {() => Task[] | null} pruneDoneTasks
  * @property {(title: string, note: string | undefined, now: string) => { list: Task[], id: string }} addBackgroundTask
  * @property {(title: string) => Task | undefined} findOpenQuestion

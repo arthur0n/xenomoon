@@ -288,8 +288,9 @@ function addTasks(list, op, now) {
  * @param {OpOrigin} [origin] default: not the owner, no session
  * @param {import("./publish-check.js").PublishDeps} [publishDeps] the gh/git readers of the
  *   Publish → Waiting for the proof check (default: the real ones, in PROJECT_DIR)
- * @returns {{ list: Task[], error?: string, info?: string, accept?: import("./tasks-store.wait.js").AcceptPick, removal?: import("./tasks-store.remove.js").RemovalOutcome }}
- *   `removal`: what the owner's answer on a removal card did (#296)
+ * @returns {{ list: Task[], error?: string, info?: string, accept?: import("./tasks-store.wait.js").AcceptPick, removal?: import("./tasks-store.remove.js").RemovalOutcome, weekly?: string }}
+ *   `removal`: what the owner's answer on a removal card did (#296); `weekly`: the weekly card
+ *   whose button asked to file its ticked findings (#326)
  */
 export function applyTaskOp(op, now, origin = {}, publishDeps) {
   // Op "flow" repairs a lost wait card itself (waitHold names the new card in its refusal); the

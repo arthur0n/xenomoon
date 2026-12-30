@@ -6,6 +6,8 @@ import { appStore, useStore } from "../../core/store.js";
 import { boardAskSettled, boardAskStamp } from "../approvals/card-rules.js";
 import { NEXT_STATUS, TICK } from "./task-rules.js";
 import TaskAnswer from "./TaskAnswer.jsx";
+import WeeklyCard from "./WeeklyCard.jsx";
+import { PartGuard } from "../../components/PartGuard.jsx";
 import TaskRow from "./TaskRow.jsx";
 import {
   agentsNowLine,
@@ -96,7 +98,19 @@ function BoardRow({ task, send, fading, others, after }) {
       tickKey={stamps}
       after={after}
     >
-      {question && <TaskAnswer question={question} onAnswer={submit} disabled={sent} />}
+      {task.weekly ? (
+        // The weekly card (#326): tick boxes and one button, in its own guard.
+        <PartGuard part="weekly card">
+          <WeeklyCard
+            weekly={task.weekly}
+            {...(task.answer != null ? { answer: task.answer } : {})}
+            onAnswer={submit}
+            disabled={sent}
+          />
+        </PartGuard>
+      ) : (
+        question && <TaskAnswer question={question} onAnswer={submit} disabled={sent} />
+      )}
     </TaskRow>
   );
 }

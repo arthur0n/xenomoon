@@ -117,8 +117,8 @@ function fakeRun(o = {}) {
 }
 
 /** A Mac check on a temp home with the framework at PROJECT (or none).
- * @param {{ run: import("./mac-check.js").Runner, project?: string | null, home?: string, now?: number }} o */
-function setup({ run, project = PROJECT, home = tempDir("mac-fw-home-"), now = T0 }) {
+ * @param {{ run: import("./mac-check.js").Runner, project?: string | null, home?: string, now?: number, cards?: import("./mac-check.js").CardMaker }} o */
+function setup({ run, project = PROJECT, home = tempDir("mac-fw-home-"), now = T0, cards }) {
   /** @type {{ title: string, body: string }[]} */
   const told = [];
   const shown = { value: true };
@@ -135,11 +135,26 @@ function setup({ run, project = PROJECT, home = tempDir("mac-fw-home-"), now = T
       return shown.value;
     },
     framework: () => project,
+    ...(cards ? { cards } : {}),
   });
   const dir = path.join(home, ".xenomoon", "mac-check");
   const state = () => readState(path.join(dir, "state.json"));
   return { check, told, shown, tmp, home, state };
 }
+
+test("a weekly card that could not be saved: a bad try that tells nothing and marks nothing known (#326)", async () => {
+  /** @type {number[]} */
+  const asked = [];
+  /** @type {import("./mac-check.js").CardMaker} */
+  const cards = { add: (r) => (asked.push(r.findings.length), Promise.resolve({ saved: false })) };
+  const s = setup({ run: fakeRun().run, cards });
+  await s.check.round();
+  assert.deepEqual(asked, [2]);
+  assert.deepEqual(s.told, []);
+  assert.deepEqual(s.state().known, []);
+  assert.equal(s.state().tries, 1);
+  assert.equal(s.state().nextAt, T0 + RETRY_MS);
+});
 
 test("frameworkDir: the first hub project of the domain framework, else null", () => {
   const rows = [

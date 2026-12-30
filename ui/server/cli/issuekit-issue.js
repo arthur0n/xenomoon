@@ -17,14 +17,15 @@ import {
 import { readFields } from "./issuekit-record.js";
 import { assertMayClose, closeTarget } from "./issuekit-close.js";
 import { KINDS, checkRecord, renderRecord, fieldList } from "../../lib/issue-kinds.js";
+import { TITLE_MAX } from "../../lib/issue-title.js";
 
 /** @typedef {import("./issuekit-lib.js").Flags} Flags */
 /** @typedef {import("./issuekit-record.js").GhFn} GhFn */
 /** @typedef {{ gh?: GhFn, cwd?: string, log?: (line: string) => void,
  *   readInput?: (source: string) => string, exit?: (code: number) => void }} IssueDeps */
 
-/** The longest title, in characters, on one line. */
-export const TITLE_MAX = 120;
+/** The longest title, in characters, on one line (ui/lib/issue-title.js). */
+export { TITLE_MAX };
 /** The reasons `gh issue close --reason` takes (gh issue close --help). */
 const CLOSE_REASONS = ["completed", "not planned"];
 const INTAKE = /** @type {import("../../lib/issue-kinds.js").KindSpec} */ (KINDS.intake);

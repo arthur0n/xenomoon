@@ -12,7 +12,7 @@ import { acceptReview } from "../mcp-tools/publish-accept.js";
 import { refusedBanner, userInput } from "./user-input.js";
 import { features } from "./feature-port.js";
 import { POLICIES, PROJECT_DIR } from "./config.js";
-import { applyAnswer } from "./connection.js";
+import { applyAnswer, broadcastBoard } from "./connection.js";
 import { setupStarted, startSetup } from "./first-boot.js";
 import { findByKey, liveSessions } from "./registry.js";
 import { setOwnerRules } from "./owner-rules.js";
@@ -191,9 +191,10 @@ const BROWSER_TASK_OPS = new Set(["update", "remove"]);
 
 /** What an accepted board op tells: a removal's status line, and the answer turn of a question.
  * @param {Extract<ClientMsg, { type: "task_update" }>} msg
- * @param {{ list: Task[], info?: string, removal?: { outcome: string } }} res
+ * @param {{ list: Task[], info?: string, removal?: { outcome: string }, weekly?: string }} res
+ * `weekly`: the weekly card whose button asked to file its ticked findings (#326)
  * @param {Send} send @param {InboxLike} inbox */
-function afterBoardOp(msg, { list, info, removal }, send, inbox) {
+function afterBoardOp(msg, { list, info, removal, weekly }, send, inbox) {
   // Removing a flow task names the issues that waited for it and go on (#153).
   if (msg.op === "remove" && info) send({ type: "status", text: info });
   // A removal card (#296): the owner reads what his click did. A card that no longer showed the
@@ -205,6 +206,11 @@ function afterBoardOp(msg, { list, info, removal }, send, inbox) {
   // so status toggles / removals / re-clicks don't spawn spurious turns.
   if (msg.answer == null) return;
   const task = list.find((t) => t.id === msg.id);
+  // The weekly card (#326) stops and starts no agent: its button files issues on the server.
+  if (task?.weekly) {
+    if (weekly) void features().tasks.fileWeekly(weekly, broadcastBoard);
+    return;
+  }
   if (task?.kind === "question") deliverAnswer(task, send, inbox);
 }
 
@@ -225,7 +231,7 @@ function handleBoardMessage(msg, send, inbox, key) {
     }
     // The owner's own click: the one origin allowed to remove an open flow task. `typed: true`
     // marks words the owner typed: Other, which closes the card and records nothing (#288).
-    const { list, error, info, accept, removal } = features().tasks.applyTaskOp(
+    const { list, error, info, accept, removal, weekly } = features().tasks.applyTaskOp(
       msg,
       new Date().toISOString(),
       { by: "owner", session: key },
@@ -253,7 +259,7 @@ function handleBoardMessage(msg, send, inbox, key) {
       });
       return true;
     }
-    afterBoardOp(msg, { list, info, removal }, send, inbox);
+    afterBoardOp(msg, { list, info, removal, weekly }, send, inbox);
     return true;
   }
   if (msg.type === "promotion_decide") {

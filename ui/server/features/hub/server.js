@@ -55,6 +55,7 @@ import { idleOf } from "../../../lib/hub-rows.js";
  *   ownHost: string,
  *   distDir?: string,
  *   macCheck?: { report: () => string | null },
+ *   weeklyTest?: () => Promise<boolean>,
  *   probe?: (row: HubRow) => Promise<ProbeResult>,
  *   fetchImpl?: typeof fetch,
  * }} HubDeps
@@ -67,6 +68,7 @@ const MAC_CHECK_PATH = "/api/hub/mac-check";
 const ROW_ACTION = /^\/api\/hub\/rows\/([^/]+)\/(start|stop|idle|continue)$/;
 const ALL_ACTION = /^\/api\/hub\/(idle|continue)$/;
 const SESSION_STOP = /^\/api\/hub\/rows\/([^/]+)\/sessions\/([^/]+)\/stop$/;
+const WEEKLY_TEST_PATH = "/api/hub/weekly-test-card";
 
 /** An "on" row shows the watcher's live status in place of the probe's.
  * @param {HubRowStatus} row @param {WatchEntry | null} entry @returns {HubViewRow} */
@@ -289,6 +291,22 @@ async function sendAll(deps, req, res, kind) {
   await sendRelay(deps, res, () => deps.lifecycle.relayAll?.(kind));
 }
 
+/** POST /api/hub/weekly-test-card (#326 F14): the hub makes its one fixed test card (one fake
+ * hole); the body is never read. 404 without weekly cards. @param {HubDeps} deps @param {Req} req
+ * @param {Res} res */
+async function sendWeeklyTest(deps, req, res) {
+  const refusal = guardError(req, deps.ownHost);
+  if (refusal) {
+    sendJson(res, 403, { error: refusal });
+    return;
+  }
+  if (!deps.weeklyTest) {
+    sendJson(res, 404, { error: "no weekly cards in this hub" });
+    return;
+  }
+  sendJson(res, 200, { made: await deps.weeklyTest() });
+}
+
 /** A path part decoded, or null for a malformed percent-escape.
  * @param {string} part @returns {string | null} */
 function decodePart(part) {
@@ -382,6 +400,10 @@ async function route(deps, req, res) {
   const sessionStop = req.method === "POST" ? SESSION_STOP.exec(pathname) : null;
   if (sessionStop) {
     await sendSessionStop(deps, req, res, sessionStop);
+    return;
+  }
+  if (req.method === "POST" && pathname === WEEKLY_TEST_PATH) {
+    await sendWeeklyTest(deps, req, res);
     return;
   }
   const all = req.method === "POST" ? ALL_ACTION.exec(pathname) : null;

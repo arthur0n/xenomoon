@@ -29,6 +29,8 @@ import { childEnv } from "../../cli/child-env.js";
 import { isMacCheckView } from "../../../lib/mac-check-view.js";
 import { codeReview, codeView, newHoles, tellHoles, withCode } from "./mac-check.framework.js";
 import { saveReport } from "./mac-check.report.js";
+import { holeFindings } from "./weekly-cards.js";
+import { SOURCE } from "../../../lib/weekly-card.js";
 
 export const HOUR_MS = 60 * 60 * 1000;
 export const RETRY_MS = 6 * HOUR_MS;
@@ -358,6 +360,19 @@ const viewAt = (at, news) => ({
   news: news ?? 0,
 });
 
+/** @typedef {{ add: (run: { source: string, project: string, at: number, text: string, findings: import("./weekly-cards.js").SourceFinding[] }) => Promise<{ saved: boolean }> }} CardMaker */
+
+/** The weekly card of a saved round's new holes (#326), when the framework review has new holes;
+ * it stops nothing and tells no hole's text. False only when the card could not be saved.
+ * @param {CardMaker | null} cards
+ * @param {{ project: string | null, at: number, text: string, code: import("./mac-check.framework.js").CodePart, holes: string[] }} run
+ * @returns {Promise<boolean>} */
+async function cardOfRun(cards, { project, at, text, code, holes }) {
+  if (!cards || !project || !holes.length) return true;
+  const findings = holeFindings(code, holes);
+  return (await cards.add({ source: SOURCE.framework, project, at, text, findings })).saved;
+}
+
 /**
  * @typedef {{
  *   start: () => void,
@@ -381,7 +396,9 @@ const viewAt = (at, news) => ({
  *   onChange?: () => void,
  *   announce?: Announce,
  *   framework?: () => string | null,
- * }} [options] `framework` gives the framework project's folder at each round (null: none)
+ *   cards?: CardMaker | null,
+ * }} [options] `framework` gives the framework project's folder at each round (null: none);
+ *   `cards` makes the weekly card of the new holes once the report is saved (#326)
  * @returns {MacCheck} */
 export function makeMacCheck({
   home = homedir(),
@@ -394,6 +411,7 @@ export function makeMacCheck({
   onChange = () => {},
   announce = () => Promise.resolve(false),
   framework = () => null,
+  cards = null,
 } = {}) {
   const dir = path.join(home, ".xenomoon", "mac-check");
   const stateFile = path.join(dir, "state.json");
@@ -436,13 +454,15 @@ export function makeMacCheck({
     const o = { run, env: macCheckEnv(env), tmp, signal: controller.signal };
     const result = await runChecks({ ...o, checks });
     if (controller.signal.aborted) return;
-    const code = await codeReview({ ...o, project: framework() });
+    const project = framework();
+    const code = await codeReview({ ...o, project });
     if (controller.signal.aborted) return;
     const news = result.points.filter((p) => !tried.known.includes(p));
     const holes = newHoles(code, tried.known);
     const all = withCode(result, code, holes);
-    // A report that could not be saved (the old one kept first) is a bad try that tells nothing.
-    const saved = saveReport(dir, reportText(at, tried.tries, all, news), at, saveFile);
+    // A report or a weekly card that could not be saved is a bad try that tells nothing (#326).
+    const text = reportText(at, tried.tries, all, news);
+    const saved = saveReport(dir, text, at, saveFile) && (await cardOfRun(cards, { project, at, text, code, holes })); // prettier-ignore
     // A point is known (never told again) only once its message was shown; known never shrinks.
     const toldHoles = saved ? await tellHoles(code, holes, announce) : [];
     const tell = saved && result.good && news.length > 0;

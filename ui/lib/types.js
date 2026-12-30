@@ -106,6 +106,12 @@
 
 // ---------- Tasks (persistent orchestrator to-do board) ----------
 /** @typedef {"how-far" | "way" | "go-live" | "develop" | "branches" | "worktree" | "default-stop" | "base-repo" | "spend" | "remove-issues"} QuestionPreset */
+/** The weekly card's own record (#326, ui/server/features/tasks/weekly-card.js): the hub's card
+ * (ui/lib/weekly-card.js: run day, report place, findings as number and severity only), the
+ * findings the owner's button ticked (their findingId), and the issue filed for each (`filed`, by
+ * findingId). `noFindingsRepo`: its issues would go to a public repo, so it can only be closed.
+ * `filedIn`: the repo its issues went to.
+ * @typedef {import("./weekly-card.js").WeeklyCard & { ticked?: string[], filed?: Record<string, number>, noFindingsRepo?: boolean, filedIn?: string }} WeeklyRecord */
 /** The removal card's own record (#296, ui/server/features/tasks/tasks-store.remove.js): `issues`,
  * the board keys it names; `text`, the full listing it shows (each issue, its step, what is deleted,
  * which waiting issue goes on), never cut; `removed`, the issues its Yes removed (kept so a late
@@ -384,6 +390,7 @@
  * @property {{ head: string, counts: ReviewRecord["counts"], mainPr?: number, repo?: string }} [reviewed] - beside `findings`: the head and counts the card shows, for a develop → main review its pull request (#189), and the review's repo (#198); "Merge as it is" (or "Do not merge") answers these and nothing else (tasks-store.wait.js acceptOf)
  * @property {P0Shown} [rejectedP0] - wait card of a rejected P0 only (#162): the review head and the finding id it shows; the owner's answer lands on that finding only, and a card whose head or finding no longer matches is closed as stale with nothing saved (tasks-store.wait.p0.js p0Answer)
  * @property {RemovalRecord} [removal] - "remove-issues" question only (#296): what the card names and what its answer did
+ * @property {WeeklyRecord} [weekly] - the weekly card only (#326, a question with no preset): the hub's card, its ticks and the issues filed
  * @property {true} [wait] - question only: the wait card of the issue's stay in Waiting for the owner; only the owner's answer from the page records it (ui/server/features/tasks/tasks-store.wait.js isWaitCard; the page's twin is card-rules.js isWaitCard)
  * @property {string} created - ISO timestamp
  */

@@ -19,8 +19,10 @@ import {
   startHubServer,
 } from "../features/hub/server.js";
 import { makeNotifier } from "../features/hub/notifier.js";
-import { makeMacCheck } from "../features/hub/mac-check.js";
+import { makeMacCheck, saveFile } from "../features/hub/mac-check.js";
+import { makeCardPost, makeWeeklyCards } from "../features/hub/weekly-cards.js";
 import { frameworkDir } from "../features/hub/mac-check.framework.js";
+import { ghReportReader, makeProjectWatch } from "../features/hub/weekly-projects.js";
 import { hooksOffWarning } from "./install-main-guard.js";
 
 /** The framework checkout this file lives in. */
@@ -167,24 +169,56 @@ function feedWithNotifier(load, make, macCheck) {
  * @param {import("../features/hub/mac-check.js").Announce} announce
  * @param {Parameters<typeof makeHubFeed>[0]["load"]} load the hub's projects: the framework is the
  *   first of the domain "framework" (#255)
- * @returns {import("../features/hub/mac-check.js").MacCheck | null} */
-function macCheckOf(make, feedOf, announce, load) {
+ * `weeklyTest` makes the one fixed test card for the framework project (#326 F14).
+ * @param {import("../features/hub/weekly-projects.js").ReportReader | undefined} read the private
+ *   projects' report reader (#326 slice 4); none: no project's report is looked at
+ * @returns {(import("../features/hub/mac-check.js").MacCheck & { weeklyTest: () => Promise<boolean> }) | null} */
+function macCheckOf(make, feedOf, announce, load, read) {
   if (!make || process.env.XENOMOON_HUB_MAC_CHECK === "0") return null;
-  return make({
+  // The weekly cards (#326): kept beside the Mac check's state, handed to the project's own server.
+  const post = makeCardPost({ rows: () => load().rows, snapshot: (rows) => aggregate(rows) });
+  const dir = path.join(homedir(), ".xenomoon", "mac-check");
+  const cards = makeWeeklyCards({ dir, save: saveFile, post, announce });
+  // The private projects' cards (#326 slice 4): each project's report, looked at every 5 minutes.
+  // Only the CLI passes the real reader, so a test never reaches GitHub.
+  const rows = () => load().rows;
+  const watch = read
+    ? makeProjectWatch({ rows, read, cards, dir, save: saveFile })
+    : { start: () => {}, stop: () => {} };
+  const check = make({
     onChange: () =>
       void feedOf()
         ?.refresh()
         .catch(() => {}),
     announce,
     framework: () => frameworkDir(load().rows),
+    cards,
   });
+  return {
+    ...check,
+    start: () => {
+      check.start();
+      cards.start();
+      watch.start();
+    },
+    stop: () => {
+      watch.stop();
+      cards.stop();
+      check.stop();
+    },
+    weeklyTest: async () => {
+      const project = frameworkDir(load().rows);
+      return project ? (await cards.testCard(project)).card !== null : false;
+    },
+  };
 }
 
 /** The feed with its notifier and the Mac check whose result the view shows; `macRun` is the check,
  * or a no-op start/stop without one; `reports` gives its report (null without one: a 404).
  * @param {Parameters<typeof makeHubFeed>[0]["load"]} load
- * @param {typeof makeNotifier | undefined} make @param {typeof makeMacCheck | undefined} makeCheck */
-function hubParts(load, make, makeCheck) {
+ * @param {typeof makeNotifier | undefined} make @param {typeof makeMacCheck | undefined} makeCheck
+ * @param {import("../features/hub/weekly-projects.js").ReportReader | undefined} read */
+function hubParts(load, make, makeCheck, read) {
   /** @type {HubFeed | null} */
   let feedRef = null;
   /** @type {import("../features/hub/mac-check.js").Announce} */
@@ -194,6 +228,7 @@ function hubParts(load, make, makeCheck) {
     () => feedRef,
     (text) => announceRef(text),
     load,
+    read,
   );
   const parts = feedWithNotifier(load, make, () => macCheck?.view() ?? null);
   const { feed, notifier } = parts;
@@ -201,7 +236,9 @@ function hubParts(load, make, makeCheck) {
   announceRef = parts.announce;
   const macRun = macCheck ?? { start: () => {}, stop: () => {} };
   const reports = { report: () => macCheck?.report() ?? null };
-  return { feed, notifier, reports, macRun };
+  // The hub's test card address (#326 F14) only with weekly cards.
+  const weekly = macCheck ? { weeklyTest: macCheck.weeklyTest } : {};
+  return { feed, notifier, reports, macRun, weekly };
 }
 
 /** One warning line when the install is bound and its git hooks are off.
@@ -227,6 +264,7 @@ function warnWhenHooksOff(installDir, errLog) {
  *   load?: () => { rows: import("../features/hub/rows.js").HubRow[], errors: import("../features/hub/rows.js").HubError[] },
  *   makeNotifier?: typeof makeNotifier,
  *   makeMacCheck?: typeof makeMacCheck,
+ *   readReports?: import("../features/hub/weekly-projects.js").ReportReader,
  * }} HubOptions
  */
 
@@ -251,12 +289,13 @@ export async function runHub({
   load = makeRowLoader({ sidecarDir, ...(registryFile ? { registryFile } : {}) }),
   makeNotifier: make,
   makeMacCheck: makeCheck,
+  readReports,
 } = {}) {
   if (await refusedBeforeStart({ port, host, fetchImpl, log, errLog, exit, ensureBuilt }))
     return null;
   // ownHost is known only after listen (port 0); the handler reads it per request via this getter.
   let ownHost = `${host}:${port}`;
-  const { feed, notifier, reports, macRun } = hubParts(load, make, makeCheck);
+  const { feed, notifier, reports, macRun, weekly } = hubParts(load, make, makeCheck, readReports);
   const stream = makeHubStream(feed);
   const deps = {
     load,
@@ -265,6 +304,7 @@ export async function runHub({
     lifecycle: makeLifecycle({ load }),
     ...(distDir ? { distDir } : {}),
     macCheck: reports,
+    ...weekly,
     get ownHost() {
       return ownHost;
     },
@@ -282,4 +322,9 @@ export async function runHub({
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url))
-  await runHub({ ensureBuilt: ensureAppBuilt, makeNotifier, makeMacCheck });
+  await runHub({
+    ensureBuilt: ensureAppBuilt,
+    makeNotifier,
+    makeMacCheck,
+    readReports: ghReportReader(),
+  });

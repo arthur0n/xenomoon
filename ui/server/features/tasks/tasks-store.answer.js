@@ -1,5 +1,5 @@
 // The owner's answer on a question task, one entry for the store's op "update" (tasks-store.js
-// applyTaskOp): a removal card (removalAnswer, #296), a wait card (ownerWaitAnswer, #112 R11c), a
+// applyTaskOp): a weekly card (weeklyAnswer, #326), a removal card (removalAnswer, #296), a wait card (ownerWaitAnswer, #112 R11c), a
 // preset question (presetAnswer, #151 C5), else Other on a free question (freeOther, #288).
 // Undefined when the op is none of these.
 import { ownerWaitAnswer } from "./tasks-store.wait.js";
@@ -8,6 +8,7 @@ import { freeOther } from "./tasks-store.other.js";
 import { liveSession } from "./tasks-store.session.js";
 import { removalAnswer } from "./tasks-store.remove.js";
 import { savedOnRelease } from "./tasks-store.howfar.js";
+import { weeklyAnswer } from "./weekly-card.js";
 
 /** @typedef {import("../../../lib/types.js").Task} Task */
 
@@ -25,6 +26,7 @@ function removal(list, op, origin, now) {
  * @param {Parameters<typeof ownerWaitAnswer>[2]} origin
  * @param {Parameters<typeof ownerWaitAnswer>[3]} rulesOf @param {string} now */
 export const ownerAnswer = (list, op, origin, rulesOf, now) =>
+  weeklyAnswer(list, op, origin) ?? // the weekly card's button (#326): `weekly` names the card
   removal(list, op, origin, now) ??
   ownerWaitAnswer(list, op, origin, rulesOf, now, liveSession) ??
   presetAnswer(list, op) ??

@@ -249,7 +249,8 @@ export function readOrchestratorModel(projectDir) {
   return typeof v === "string" && ORCHESTRATOR_MODELS.includes(v) ? v : "opus";
 }
 
-/** @typedef {{ user: string, commitEmail: string, issuesRepo: string | null, noAgentPush: boolean }} GithubSettings */
+/** `findingsRepo`: the private repo a weekly finding's issue is filed in (#326), when set.
+ * @typedef {{ user: string, commitEmail: string, issuesRepo: string | null, noAgentPush: boolean, findingsRepo?: string }} GithubSettings */
 
 // A GitHub login as the signup form states it: letters, digits and single hyphens, no leading
 // or trailing hyphen, at most 39 characters. Kept conservative: legacy logins outside it fail.
@@ -281,6 +282,12 @@ const GITHUB_RULES = [
     'absent, or "<owner>/<name>" such as "acme-co/acme-issues"',
   ],
   ["noAgentPush", (v) => v === undefined || typeof v === "boolean", "absent, true or false"],
+  // The private repo a weekly finding's issue is filed in (#326).
+  [
+    "findingsRepo",
+    (v) => v === undefined || isGithubRepo(v),
+    'absent, or "<owner>/<name>" of a private repo such as "acme-co/acme-findings"',
+  ],
 ];
 const GITHUB_KEYS = GITHUB_RULES.map(([key]) => key);
 
@@ -321,6 +328,7 @@ export function readGithubSettings(projectDir) {
     commitEmail: /** @type {string} */ (g.commitEmail),
     issuesRepo: typeof g.issuesRepo === "string" ? g.issuesRepo : null,
     noAgentPush: g.noAgentPush === true,
+    ...(typeof g.findingsRepo === "string" ? { findingsRepo: g.findingsRepo } : {}),
   };
 }
 

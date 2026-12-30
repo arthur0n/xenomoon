@@ -222,21 +222,25 @@ function answer(res, code, body) {
   res.end(JSON.stringify(body));
 }
 
-/** The `project` of a JSON body, or "" when there is none. @param {string} text */
-function projectOf(text) {
+/** A JSON body as an object, or {} when it is none. @param {string} text
+ * @returns {Record<string, unknown>} */
+function bodyOf(text) {
   try {
-    const body = /** @type {{ project?: unknown } | null} */ (parseJSON(text));
-    return typeof body?.project === "string" ? body.project : "";
+    const body = /** @type {unknown} */ (parseJSON(text));
+    return body && typeof body === "object" ? /** @type {Record<string, unknown>} */ (body) : {};
   } catch {
-    return "";
+    return {};
   }
 }
 
 /** A POST route of this project only (#168): body `{ project }`, 409 when it is not this server's
- * project (a port can be reused by another one), else `act()` runs and its value is the answer.
+ * project (a port can be reused by another one), else `act(body)` runs and its value is the answer
+ * (the weekly card's route reads the rest of the body, #326).
  * The Host/Origin guard runs before it (request-handler.js).
- * @param {string} projectDir @param {() => unknown} act @returns {(req: Req, res: Res) => void} */
-function projectPost(projectDir, act) {
+ * `statusOf` gives the answer's status from its value (default 200).
+ * @param {string} projectDir @param {(body: Record<string, unknown>) => unknown} act
+ * @param {(value: unknown) => number} [statusOf] @returns {(req: Req, res: Res) => void} */
+export function projectPost(projectDir, act, statusOf = () => 200) {
   return (req, res) => {
     /** @type {Buffer[]} */
     const chunks = [];
@@ -244,12 +248,14 @@ function projectPost(projectDir, act) {
       chunks.push(c);
     });
     req.on("end", () => {
-      const project = projectOf(Buffer.concat(chunks).toString("utf8"));
+      const body = bodyOf(Buffer.concat(chunks).toString("utf8"));
+      const project = typeof body.project === "string" ? body.project : "";
       if (!project || path.resolve(project) !== path.resolve(projectDir)) {
         answer(res, 409, { error: "not this project", project: projectDir });
         return;
       }
-      answer(res, 200, act());
+      const value = act(body);
+      answer(res, statusOf(value), value);
     });
   };
 }

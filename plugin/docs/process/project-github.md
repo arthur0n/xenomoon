@@ -4,12 +4,13 @@ A project can name the GitHub account it works as. The block sits in `<project>/
 
 ## The `github` block
 
-| Key           | Type    | Meaning                                                    | When absent                         |
-| ------------- | ------- | ---------------------------------------------------------- | ----------------------------------- |
-| `user`        | string  | GitHub login the project's `gh` and git calls use          | The block is refused (broken)       |
-| `commitEmail` | string  | The one email every commit records                         | The block is refused (broken)       |
-| `issuesRepo`  | string  | `owner/repo` that holds the issues (`acme-co/acme-issues`) | Issues are in the code repo         |
-| `noAgentPush` | boolean | `true`: no agent pushes; the owner pushes by hand          | Off: agents push as the flow allows |
+| Key            | Type    | Meaning                                                                                                          | When absent                                                     |
+| -------------- | ------- | ---------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
+| `user`         | string  | GitHub login the project's `gh` and git calls use                                                                | The block is refused (broken)                                   |
+| `commitEmail`  | string  | The one email every commit records                                                                               | The block is refused (broken)                                   |
+| `issuesRepo`   | string  | `owner/repo` that holds the issues (`acme-co/acme-issues`)                                                       | Issues are in the code repo                                     |
+| `noAgentPush`  | boolean | `true`: no agent pushes; the owner pushes by hand                                                                | Off: agents push as the flow allows                             |
+| `findingsRepo` | string  | Private `owner/repo` that gets a weekly finding's issue (`acme-co/acme-findings`); its flow is not on this board | The issues repo, only when it is private; else nothing is filed |
 
 Any other key, or a wrong type, is refused with the file, the key and a valid value (`ui/lib/project-settings.js:246`, rules at `:218`). A refused block stops the commit and push hooks, the flow, and server start; it never reads as "no block".
 

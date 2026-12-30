@@ -22,6 +22,8 @@ export function presetGuard(list, op, origin) {
   if (removal) return removal;
   if (origin.by === "owner" || (op.op !== "update" && op.op !== "remove")) return undefined;
   const target = list.find((t) => t.id === op.id);
+  // The weekly card (#326) is the owner's: only his click answers or removes it.
+  if (target?.weekly) return `op "${op.op}" refused: ${op.id} is the owner's weekly card; only he answers or removes it, from the board.`; // prettier-ignore
   if (target?.kind !== "question" || !target.preset) return undefined;
   return `op "${op.op}" refused: ${op.id} is a preset question ("${target.preset}"); it and its answer are the owner's, changed only from the board. For a new answer, ask again with the ask tool, kind "${target.preset}".`;
 }

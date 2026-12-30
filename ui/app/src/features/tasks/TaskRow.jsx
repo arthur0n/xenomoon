@@ -42,15 +42,14 @@ export default function TaskRow({
   // `others`: the project's other live sessions; a goal of one of them is marked (#271, ownerStamp).
   const view = rowView(task, TICK, NEXT_STATUS, others);
   const { owner, tick } = view;
+  const pin = pinOf(task);
+  // A row with a pin takes a fourth grid column for it (#338, tasks-board.css .has-pin).
+  const classes = ["task-row", ...view.classes, ...extraClasses, ...(pin ? ["has-pin"] : [])];
   const style = owner.color
     ? /** @type {import("react").CSSProperties} */ ({ "--agent-color": owner.color })
     : undefined;
   return (
-    <div
-      className={["task-row", ...view.classes, ...extraClasses].join(" ")}
-      data-status={task.status}
-      style={style}
-    >
+    <div className={classes.join(" ")} data-status={task.status} style={style}>
       {tick ? (
         <button
           key={tickKey}
@@ -95,12 +94,12 @@ export default function TaskRow({
         )}
         {after}
       </div>
-      {pinOf(task) && (
+      {pin && (
         // The owner's pin (#327): a persistent task is in every session's list; a second click
         // gives it back to its session.
         <button
           className={task.persistent ? "task-pin pinned" : "task-pin"}
-          title={pinOf(task)}
+          title={pin}
           aria-pressed={task.persistent === true}
           onClick={() => {
             send({ type: "task_update", op: "update", id: task.id, persistent: !task.persistent });

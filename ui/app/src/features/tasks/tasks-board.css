@@ -15,6 +15,11 @@
     transform 0.42s var(--ease-out);
 }
 
+/* A task or to-do row carries the pin (#327): one more column, so the x stays on the line (#338). */
+.task-row.has-pin {
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+}
+
 /* The session objective — the human's standing ask, pinned first. Moon-Gold accent
    (the identity token) so the aim reads apart from the work beneath it. */
 .task-row.kind-objective {

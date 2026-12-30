@@ -1,11 +1,12 @@
 // One issue, one session (#271): the one check of the agent tool entries that write on an issue's
 // flow or its records, beside the tasks tool (tasks-store.js flowOp) and the publish tool, which
-// ask heldRefusalFor themselves. The caller's session is the session's LiveSession.key, the key
+// ask heldRefusalFor themselves. The caller's session is the session's SDK id (#327), the one
 // makeTaskTool gets (ui-server.js); an issue another live session holds is refused before the
 // tool's handler runs, so nothing is written. The owner's answers and the server's own writes never
 // come through these handlers.
 import { heldRefusalFor, readTasks } from "../features/tasks/tasks-store.js";
 import { resolveToolIssue } from "./issue-ctx.js";
+import { sessionNow } from "../core/session-ref.js";
 
 /** @typedef {Record<string, unknown>} ToolArgs */
 /** What a call writes on: its issue and the name the refusal gives the call, or undefined (no write
@@ -50,7 +51,8 @@ export function heldToolRefusal(raw, session, what) {
 /**
  * The tools with HELD_WRITES' check put before each handler of a tool named there; the others as
  * they are. @template {{ name: string, handler: (args: never, extra: never) => Promise<unknown> }} T
- * @param {T[]} tools @param {string | undefined} session the session's LiveSession.key
+ * @param {T[]} tools @param {import("../core/session-ref.js").SessionRef} session the session's
+ *   SDK id or its reader (#327), read at each call
  * @returns {T[]}
  */
 export function guardHeld(tools, session) {
@@ -61,7 +63,7 @@ export function guardHeld(tools, session) {
     /** @param {unknown} args @param {unknown} extra */
     const handler = async (args, extra) => {
       const w = writesOn(/** @type {ToolArgs} */ (args ?? {}));
-      const held = w && heldToolRefusal(w.issue, session, w.what);
+      const held = w && heldToolRefusal(w.issue, sessionNow(session), w.what);
       if (held) return { content: [{ type: "text", text: `${held} Nothing was written.` }] };
       return run(args, extra);
     };

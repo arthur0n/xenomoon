@@ -19,10 +19,15 @@ const { makeTurnEnd, countPushes } = await import("../../core/turn-end.js");
 const { installFeatures } = await import("../../start/install-features.js");
 installFeatures();
 const { overFor, restoreOtherAndShow, restoreOtherAtEnd, restoreOtherAtStart } = await import("../../core/restore-other.js"); // prettier-ignore
-const { trackSession, untrackSession } = await import("../../core/registry.js");
-/** S1 and S2 are live sessions unless a test ends one. */
-const s1 = /** @type {import("../../core/connection.js").LiveSession} */ (/** @type {unknown} */ ({ key: "S1" })); // prettier-ignore
-const s2 = /** @type {import("../../core/connection.js").LiveSession} */ (/** @type {unknown} */ ({ key: "S2" })); // prettier-ignore
+const { trackSession, registerLive, dropLive, untrackSession: untrack } = await import("../../core/registry.js"); // prettier-ignore
+/** S1 and S2 are live sessions unless a test ends one; the board names them by SDK id (#327). */
+const s1 = /** @type {import("../../core/connection.js").LiveSession} */ (/** @type {unknown} */ ({ key: "k1", id: "S1" })); // prettier-ignore
+const s2 = /** @type {import("../../core/connection.js").LiveSession} */ (/** @type {unknown} */ ({ key: "k2", id: "S2" })); // prettier-ignore
+/** Session `ls` ends. @param {import("../../core/connection.js").LiveSession} ls */
+const untrackSession = (ls) => {
+  untrack(ls);
+  dropLive(/** @type {string} */ (ls.id));
+};
 
 /** @typedef {import("../../../lib/types.js").Task} Task */
 /** @typedef {import("./flow-machine.js").WaitFlow} WaitFlow */
@@ -34,8 +39,10 @@ const NOW = "2026-12-27T00:00:00.000Z";
 beforeEach(() => {
   rmSync(dir, { recursive: true, force: true });
   startedOn(path.join(dir, "settings.json"));
-  trackSession(s1);
-  trackSession(s2);
+  for (const ls of [s1, s2]) {
+    trackSession(ls);
+    registerLive(/** @type {string} */ (ls.id), ls);
+  }
 });
 
 /** @returns {Task[]} */
@@ -113,8 +120,8 @@ test("the real call sites use them: runSession's finally and the server's onList
   const session = src("../../core/session.js");
   assert.match(session, /import \{ restoreOtherAtEnd \} from "\.\/restore-other\.js";/);
   // The session's end handler, which guardedChat (ui/lib/own-folder-changes.js) runs in its
-  // `finally` on every exit, a refused resume included (#334).
-  assert.match(session, /void guardedChat\([\s\S]*?onEnd: \(\) => \{[\s\S]*?teardown\(ls\);\s*restoreOtherAtEnd\(ls\.key\);/); // prettier-ignore
+  // `finally` on every exit, a refused resume included (#334); the SDK id since #327.
+  assert.match(session, /void guardedChat\([\s\S]*?onEnd: \(\) => \{[\s\S]*?teardown\(ls\);\s*restoreOtherAtEnd\(ls\.id\);/); // prettier-ignore
   const server = src("../../start/project-server.js");
   assert.match(server, /import \{ restoreOtherAtStart \} from "\.\.\/core\/restore-other\.js";/);
   assert.match(server, /reapHandoffs\(\);[^}]*restoreOtherAtStart\(\);/s);

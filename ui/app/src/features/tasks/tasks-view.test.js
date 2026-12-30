@@ -11,6 +11,7 @@ import {
   rowKey,
   rowView,
   tickStamps,
+  waitingSessions,
 } from "./tasks-view.js";
 
 /** @typedef {import("../../../../lib/types.js").Task} Task */
@@ -61,6 +62,25 @@ void test("board: a goal whose session is not another live session is pinned and
     ["gone", "a"],
   );
   assert.equal(rowView(gone, TICK, NEXT, new Set(["C"])).owner.label, "Objective");
+});
+
+void test("#327 A's page with B open: B's task, goal and held issue hidden; B's card and to-do, the persistent and the free issue shown; B closed: its issue shows again", () => {
+  /** @param {string} id @param {string} [session] */
+  const flow = (id, session) => task({ id, owner: "agent", kind: "flow", flow: /** @type {Task["flow"]} */ (/** @type {unknown} */ ({ issue: id, at: "build", ...(session ? { session } : {}) })) }); // prettier-ignore
+  const tasks = [
+    task({ id: "ta", owner: "agent", session: "A" }),
+    task({ id: "tb", owner: "agent", session: "B" }),
+    task({ id: "gb", kind: "objective", session: "B" }),
+    flow("fb", "B"),
+    flow("free"),
+    task({ id: "cb", kind: "question", askedBy: "B" }),
+    task({ id: "db", session: "B" }),
+    task({ id: "pb", owner: "agent", session: "B", persistent: true }),
+  ];
+  const ids = (/** @type {Set<string>} */ others) => boardList(tasks, new Set(), others, "A").visible.map((t) => t.id); // prettier-ignore
+  assert.deepEqual(ids(new Set(["B"])), ["ta", "free", "cb", "db", "pb"]);
+  assert.deepEqual(ids(new Set()), ["ta", "fb", "free", "cb", "db", "pb"]);
+  assert.deepEqual(waitingSessions([{ key: "k1", id: "A", waiting: "mine" }, { key: "k2", id: "B", waiting: "Allow?" }, { key: "k3", id: "C" }], "k1"), [{ key: "k2", text: "Allow?", href: "?session=k2" }]); // prettier-ignore
 });
 
 void test("board: dismissed tasks are hidden", () => {

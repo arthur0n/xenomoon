@@ -77,7 +77,8 @@ export async function emitContextUsage(q, send, onRead, isCurrent = () => true) 
 /** @typedef {Awaited<ReturnType<typeof import("@anthropic-ai/claude-agent-sdk").query>>} Query */
 /** @typedef {import("@anthropic-ai/claude-agent-sdk").SDKMessage} SDKMessage */
 /** @typedef {import("@anthropic-ai/claude-agent-sdk").SDKUserMessage} SDKUserMessage */
-/** @typedef {{ agentByTool: Map<string, string>, bgSpawns: Set<string>, bgBoard: Map<string, string>, runningByTask: Map<string, RunningChip>, send: (obj: OutMsg) => void }} TrackDeps */
+/** `session`: the session's SDK id when named (#327), so its board work stays its own.
+ * @typedef {{ agentByTool: Map<string, string>, bgSpawns: Set<string>, bgBoard: Map<string, string>, runningByTask: Map<string, RunningChip>, send: (obj: OutMsg) => void, session?: () => string | null }} TrackDeps */
 /** The inbox as the stream reads it: the push count of turn-end.js countPushes (absent on a bare
  * inbox, read as 0). @typedef {{ push: (m: SDKUserMessage) => void, readonly pushes?: number }} StreamInbox */
 /** @typedef {{ send: (obj: OutMsg) => void, trackMessage: (m: SDKMessage, deps: TrackDeps) => void, trackDeps: TrackDeps, busy: { value: boolean }, sid: { value: string | null }, overload: { value: boolean }, onSessionId?: (id: string) => void, onBusyChange?: () => void, onTurnEnd?: (result: SDKMessage) => void, activity: Activity, inbox: StreamInbox }} StreamDeps */

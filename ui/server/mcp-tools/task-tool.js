@@ -32,6 +32,8 @@ import { afterFlow, openOrder, orderCheck } from "./task-tool.order.js";
 import { readOwnerTyped } from "../core/owner-requests.js";
 import { findOpenFlow } from "../../lib/flow-key.js";
 import { parseIssueRef } from "../../lib/issue-ref.js";
+import { sessionNow } from "../core/session-ref.js";
+import { lastTyped, PERSISTENT, pinCheck } from "./task-tool.pin.js";
 
 /** @typedef {import("../core/owner-requests.js").OwnerRequest} OwnerRequest */
 
@@ -148,10 +150,11 @@ const othersRunning = () => Math.max(0, runningNow() - 1);
 /** One op of the tool: "complete_open" closes the caller's tasks; "pause" / "continue" write or
  * remove the pause file (pause.js) and only read the board; every other op is applyTaskOp's.
  * @param {Parameters<typeof applyTaskOp>[0] & { _by: string }} input @param {string} now
- * @param {string} [key] the calling session's key (#156): a wait card the op opens asks it
+ * @param {string} [key] the calling session's key (#156): continue's caller
+ * @param {string} [session] its SDK id (#327): the session its tasks, goal and wait cards belong to
  * @returns {{ list: import("../../lib/types.js").Task[], error?: string, info?: string, issue?: string | number }} */
-function runOp(input, now, key) {
-  if (input.op === "complete_open") return { list: closeOpenAgentTasks(input._by, input._agentId) };
+function runOp(input, now, key, session) {
+  if (input.op === "complete_open") return { list: closeOpenAgentTasks(input._by, input._agentId, session) }; // prettier-ignore
   if (input.op === "pause") {
     return { list: readTasks(), info: pauseOp(input.op, PROJECT_DIR, now, othersRunning()) };
   }
@@ -162,7 +165,7 @@ function runOp(input, now, key) {
   }
   // Before Done of outside work, each client record with no comment yet gets one (#294).
   const posted = input.op === "flow" && input.to === DONE && input.issue !== undefined ? postRecordComments(input.issue) : null; // prettier-ignore
-  const res = applyTaskOp(input, now, { session: key });
+  const res = applyTaskOp(input, now, { session });
   return posted ? { ...res, info: res.info ? `${posted}\n${res.info}` : posted } : res;
 }
 
@@ -188,7 +191,9 @@ const DESCRIPTION =
   "never a question or a reminder (a title ending in ? is refused; a question goes through the " +
   "ask tool). Each raises an alert for the owner and never blocks the agents. It does " +
   "NOT pause the session. Keep tasks small and discrete. Every result of the main agent lists the tasks " +
-  "still OPEN, so you can always see what's unfinished. A helper agent gets one line after add, update, remove " +
+  "still OPEN, so you can always see what's unfinished. " +
+  "Your list holds only this session's tasks and goal, the persistent tasks and the issues no other open session works on; " +
+  "change, remove and complete_open reach only those, and a persistent task may be finished, never removed. A helper agent gets one line after add, update, remove " +
   `and complete_open: the new task numbers, the task and its state, or the tasks complete_open closed and those of yours still open. ${LOST_NUMBERS} ` +
   "Before you hand off or end " +
   'your run, call op "complete_open" once to close all your own open tasks. ' +
@@ -217,17 +222,35 @@ const DESCRIPTION =
   'To remove open issues from the board when the owner asks: the ask tool, kind "remove-issues", issues:[84, 85]; his Yes on that one card removes them all. ' +
   'A removed issue stays off: op "flow" on it is refused. Only when the owner asks to start it again: {op:"restart", issue:84}, from zero.';
 
+/** The checks before the store sees an op: `persistent` on the owner's word (#327, pinCheck), the
+ * route of the owner's requests (#319, routedOp), the owner's order (#334, ownFolderStep). A
+ * refusal's text, or the op to run with its route note and its own-folder step.
+ * @param {Parameters<typeof answerOp>[0]} given @param {string | undefined} key
+ * @param {OwnerRequest[]} requests @param {{ session?: string, typed?: string }} who */
+function checkedOp(given, key, requests, who) {
+  const pinned = pinCheck(given, who.typed);
+  if (pinned.error) return { refused: `${pinned.error}\n${summarize(readTasks(), who.session)}` };
+  const { op: input, note } = routedOp(pinned.op, requests);
+  const own = ownFolderStep(/** @type {Parameters<typeof ownFolderStep>[0]} */ (input), key);
+  return "refused" in own ? { refused: own.refused } : { input, note, own };
+}
+
 /** One call of the tool: run the op, broadcast the board, and give the answer's text. `route` and
  * `request` (#319) are checked against the owner's typed requests of the calling session
  * (task-tool.route.js) before the store sees the op.
  * @param {Parameters<typeof applyTaskOp>[0] & { _by?: string, _agentId?: string, route?: string, request?: string }} given
  * @param {(obj: import("../../lib/types.js").OutMsg) => void} send @param {string} [key]
  * @param {OwnerRequest[]} [requests] the calling session's kept requests
+ * @param {{ session?: string, typed?: string }} [who] the calling session's SDK id and the owner's
+ *   newest typed text in it (#327)
  * @returns {string} */
-function answerOp(given, send, key, requests = []) {
-  const { op: input, note } = routedOp(given, requests);
-  const own = ownFolderStep(/** @type {Parameters<typeof ownFolderStep>[0]} */ (input), key);
-  if ("refused" in own) return own.refused;
+function answerOp(given, send, key, requests = [], who = {}) {
+  const checked = checkedOp(given, key, requests, who);
+  if (checked.refused !== undefined) return checked.refused;
+  const { input, note, own } = /** @type {Exclude<typeof checked, { refused: string }>} */ (
+    checked
+  );
+  const session = who.session;
   // canUseTool stamps `_by` with the caller's label ("main" for the main agent); a sub-agent
   // is granted by the allow-subagent-ui-control hook (which bypasses canUseTool), and the
   // hook stamps `_by: "background"`. A call with no stamp is attributed to "background" too.
@@ -238,16 +261,16 @@ function answerOp(given, send, key, requests = []) {
   const short = isHelperSmallOp(input);
   const before = short ? readTasks() : [];
   const now = new Date().toISOString();
-  const ran = runOp({ ...input, _by: by, _agentId: agentId }, now, key);
+  const ran = runOp({ ...input, _by: by, _agentId: agentId }, now, key, session);
   const { list, error, issue } = ran;
   const info = [ran.info, ...own.after(error, issue)].filter(Boolean).join("\n") || undefined;
   send({ type: "tasks", tasks: list });
   // A refusal is reported first, then op "flow"'s or op "next"'s status line, then the board.
   const notice = pauseNoticeFor(PROJECT_DIR, input.op, [error, info], othersRunning());
   // The more-work question is the main agent's only: a helper's call neither gets it nor uses it up.
-  const more = error || by !== "main" ? null : moreWorkFor(input, list, now, key);
+  const more = error || by !== "main" ? null : moreWorkFor(input, list, now, session);
   const tail = !short
-    ? summarize(list, key)
+    ? summarize(list, session)
     : !error && shortAnswer(input, by, before, list, agentId);
   const routeNote = note ?? firstMoveNote(input, list);
   // A move to Direction or Contract names the changes waiting for the next issue (#331).
@@ -312,10 +335,17 @@ const textResult = (text) => ({ content: [{ type: /** @type {const} */ ("text"),
 const sessionRequests = (key) => (key ? (findByKey(key)?.ownerRequests ?? []) : []);
 
 /** @param {(obj: import("../../lib/types.js").OutMsg) => void} send
- * @param {string} [key] the session's LiveSession.key (#156), the origin of every op it sends
+ * @param {string} [key] the session's LiveSession.key (#156): its live session (the owner's kept
+ *   requests and newest typed text) and continue's caller
  * @param {(key: string | undefined) => OwnerRequest[]} [requestsOf] the owner's kept requests of
- *   the session (#319; a test passes its own) */
-export function makeTaskTool(send, key, requestsOf = sessionRequests) {
+ *   the session (#319; a test passes its own)
+ * @param {import("../core/session-ref.js").SessionRef} [session] the session's SDK id or its reader
+ *   (#327): the session its tasks, goal and moves belong to
+ * @param {(key: string | undefined) => string | undefined} [typedOf] the owner's newest typed text in
+ *   the session (#327; a test passes its own) */
+// prettier-ignore
+export function makeTaskTool(send, key, requestsOf = sessionRequests, session = undefined, typedOf = lastTyped) {
+  // prettier-ignore
   return tool(
     "tasks",
     DESCRIPTION,
@@ -407,13 +437,15 @@ export function makeTaskTool(send, key, requestsOf = sessionRequests) {
       route: ROUTE,
       request: REQUEST,
       nextIssue: NEXT_ISSUE,
+      persistent: PERSISTENT,
       // Internal: the creating agent, set by the server (canUseTool) — do not set it yourself.
       _by: z.string().optional().describe("internal — server-set; ignore"),
       // Internal: a helper's own id, set by the sub-agent grant hook (#262) — do not set it yourself.
       _agentId: z.string().optional().describe("internal — server-set; ignore"),
     },
-    async (input) => textResult(answerOp(input, send, key, requestsOf(key))),
+    async (input) =>
+      textResult(answerOp(input, send, key, requestsOf(key), { session: sessionNow(session), typed: typedOf(key) })), // prettier-ignore
     // The task board and flow tool must always be loaded: tool search never defers this schema.
     { alwaysLoad: true },
   );
-}
+};

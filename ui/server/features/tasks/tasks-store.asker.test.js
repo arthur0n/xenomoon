@@ -12,7 +12,8 @@ after(asProjectServer(undefined));
 const scratch = realpathSync(testTempDir("xeno-asker-"));
 process.env.GAME_DIR = scratch;
 const store = await import("./tasks-store.js");
-const { asked } = await import("./question-test-support.js");
+const { asked, meant } = await import("./question-test-support.js");
+const { BASE_REPO_PRESET } = await import("../../../lib/question-preset.js");
 
 /** @typedef {import("../../../lib/types.js").Task} Task */
 const dir = path.join(scratch, ".xenomoon");
@@ -66,11 +67,32 @@ test("B1: a question filed with a key stores askedBy; without a key the field is
   assert.equal("askedBy" in live, false);
 });
 
-test("B2: the same open question asked again from another session keeps one task, askedBy = the latest asker", () => {
+test("B2: the same open question asked again by the same session keeps one task", () => {
   store.addQuestion(asked({ question: "Which colour?", now: NOW, askedBy: "k1" }));
-  store.addQuestion(asked({ question: "which  COLOUR?", now: NOW, askedBy: "k2" }));
+  store.addQuestion(asked({ question: "which  COLOUR?", now: NOW, askedBy: "k1" }));
   assert.equal(board().length, 1);
-  assert.equal(board()[0]?.askedBy, "k2");
+  assert.equal(board()[0]?.askedBy, "k1");
+});
+
+test("#327: the same question from another session is its own card; each session gets its answer", () => {
+  store.addQuestion(asked({ question: "Which colour?", now: NOW, askedBy: "k1", options: meant(["Red"]) })); // prettier-ignore
+  store.addQuestion(asked({ question: "which  COLOUR?", now: NOW, askedBy: "k2", options: meant(["Blue"]) })); // prettier-ignore
+  assert.deepEqual(board().map((t) => [t.askedBy, t.options?.map((o) => (typeof o === "string" ? o : o.label))]), [["k1", ["Red"]], ["k2", ["Blue"]]]); // prettier-ignore
+});
+
+test("#327: a session's own card wins over an older card with no asker: no second card for it", () => {
+  mkdirSync(dir, { recursive: true });
+  const card = { title: "Which colour?", owner: "user", status: "pending", kind: "question", created: NOW, why: "w" }; // prettier-ignore
+  writeFileSync(path.join(dir, "tasks.json"), JSON.stringify([{ ...card, id: "t1" }, { ...card, id: "t2", askedBy: "k1" }])); // prettier-ignore
+  store.addQuestion(asked({ question: "Which colour?", now: NOW, askedBy: "k1", options: meant(["Blue"]) })); // prettier-ignore
+  assert.deepEqual(board().map((t) => [t.id, t.askedBy ?? null]), [["t1", null], ["t2", "k1"]]); // prettier-ignore
+});
+
+test("#327: a setup question stays one card per project, whoever asks it", () => {
+  const setup = { question: "Which base repo?", now: NOW, preset: { preset: /** @type {import("../../../lib/question-preset.js").QuestionPreset} */ (BASE_REPO_PRESET) } }; // prettier-ignore
+  store.addQuestion(asked({ ...setup, askedBy: "k1" }));
+  store.addQuestion(asked({ ...setup, askedBy: "k2" }));
+  assert.equal(board().length, 1);
 });
 
 test("B2b: asking again with no key leaves the stored asker as it was", () => {

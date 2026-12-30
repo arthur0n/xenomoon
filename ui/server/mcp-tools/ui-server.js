@@ -52,9 +52,12 @@ export const LIBRARY_BY = "agent:session";
  *   disarm: Parameters<typeof makeAutonomousTool>[1],
  *   log: import("../core/connection.js").LiveSession["log"],
  *   key?: string,
- * }} deps `key`: the session's LiveSession.key, so a board question remembers who asked (#156)
+ *   session?: import("../core/session-ref.js").SessionRef,
+ * }} deps `key`: the session's LiveSession.key, to find the live session (its switches, the
+ *   owner's requests); `session`: its SDK id, read at each call, the name the board gives the
+ *   session (#327): a task, a goal, a question's asker, an issue's holder
  */
-export function buildUiServer({ waitFor, callers, send, hermesPush, disarm, log, key }) {
+export function buildUiServer({ waitFor, callers, send, hermesPush, disarm, log, key, session }) {
   return createSdkMcpServer({
     name: "ui",
     version: "0.1.0",
@@ -66,19 +69,19 @@ export function buildUiServer({ waitFor, callers, send, hermesPush, disarm, log,
         makeDesignTool(waitFor, log, callers, undefined, undefined, undefined, () =>
           findByKey(key ?? null),
         ),
-        makeTaskTool(send, key),
-        makeAskTool(send, log, key),
+        makeTaskTool(send, key, undefined, session),
+        makeAskTool(send, log, session),
         makePromoteTool(send),
         makeHermesTool(send, hermesPush),
         makeHermesFeedbackTool(send),
         makeKimiTool({ send, push: hermesPush, waitFor }),
-        makeCodexTool(send, {}, key),
+        makeCodexTool(send, {}, session),
         makeAutonomousTool(send, disarm),
         makeSetSkillTool(),
         makeEpicTool(),
         makePulseTool(send),
         makeResearchCheckTool(),
-        makePublishTool(send, {}, key),
+        makePublishTool(send, {}, session),
         makePrCommentsTool(send),
         makePassTool({ waitFor, callers, send, log }),
         makeRejectFindingTool({ callers, send }),
@@ -111,7 +114,7 @@ export function buildUiServer({ waitFor, callers, send, hermesPush, disarm, log,
             }),
         }),
       ],
-      key,
+      session,
     ),
   });
 }

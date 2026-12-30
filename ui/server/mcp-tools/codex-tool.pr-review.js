@@ -18,6 +18,7 @@ import { auditPrompt } from "./codex-prompts.js";
 import * as RC from "./codex-tool.pr-recheck.js";
 import { runGitSteps, updateMergesSteps } from "../cli/base-repo.js";
 import { gitRunIn } from "../cli/issuekit-checkout.js";
+import { sessionNow } from "../core/session-ref.js";
 
 /** @typedef {(obj: import("../../lib/types.js").OutMsg) => void} Send */
 /** @typedef {{ code: number, stdout: string, stderr: string }} GhOut */
@@ -68,11 +69,12 @@ export function defaultGh(args, opts) {
 }
 
 /** The real tasks op, broadcasting the board like the tasks tool does. @param {Send} send
- * @param {string} [key] the session's key (#156): the op's origin @returns {PrFlow} */
+ * @param {import("../core/session-ref.js").SessionRef} [key] the session's SDK id (#156, #327):
+ *   the op's origin @returns {PrFlow} */
 export function defaultFlow(send, key) {
   return async (op) => {
     const { list, error, info } = applyTaskOp({ ...op, _by: "codex" }, new Date().toISOString(), {
-      session: key,
+      session: sessionNow(key),
     });
     send({ type: "tasks", tasks: list });
     return [error, info].filter(Boolean).join("\n");

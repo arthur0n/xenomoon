@@ -12,8 +12,8 @@ import { anyIssueWithWork } from "./issue-work.js";
 /** One chat's hint: `visible` now (what a page reload gets back), `shown` once since the last
  * reading under half. @typedef {{ visible: boolean, shown: boolean }} CompactHint */
 /** The fields of a live session the hint reads and keeps (a LiveSession fits; stream.js keeps
- * `contextPct`, `reportPending` and `retry`; `key`, its LiveSession.key, #271).
- * @typedef {{ send: (obj: OutMsg) => void, key?: string, contextPct?: number, reportPending?: boolean,
+ * `contextPct`, `reportPending` and `retry`; `id`, its SDK id, the name the board gives it, #271, #327).
+ * @typedef {{ send: (obj: OutMsg) => void, id?: string | null, contextPct?: number, reportPending?: boolean,
  *   retry?: "waiting" | "held", compactHint?: CompactHint }} HintSession */
 
 /** The fill level, in percent, from which a chat gets the hint. */
@@ -58,10 +58,10 @@ export function startCompactHint({
   /** @param {HintSession[]} list */
   const working = (list) => running() > 0 || list.some((s) => s.reportPending);
 
-  /** No hint unless the board reads and no open issue has work for chat `key` (an issue another
+  /** No hint unless the board reads and no open issue has work for chat `id` (an issue another
    * live session holds is not its work, #271); a reader that throws is no hint.
-   * @param {string | undefined} key @returns {boolean} */
-  function boardQuiet(key) {
+   * @param {string | null | undefined} id @returns {boolean} */
+  function boardQuiet(id) {
     try {
       const board = readBoard();
       if (!board.ok) return false;
@@ -71,7 +71,7 @@ export function startCompactHint({
       } catch {
         // fails open like the reminder (turn-end.js): a setting reader that throws counts as the hub builds
       }
-      return !anyIssueWithWork(board.tasks, outside, key ? { session: key } : undefined);
+      return !anyIssueWithWork(board.tasks, outside, id ? { session: id } : undefined);
     } catch {
       return false;
     }
@@ -86,7 +86,7 @@ export function startCompactHint({
       return !h.visible && !h.shown && !s.retry && pct !== undefined && pct >= HINT_FROM_PCT;
     });
     for (const s of due) {
-      if (!boardQuiet(s.key)) continue;
+      if (!boardQuiet(s.id)) continue;
       const h = hintOf(s);
       h.visible = true;
       h.shown = true;

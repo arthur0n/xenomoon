@@ -14,7 +14,7 @@ import { features } from "./feature-port.js";
 import { POLICIES, PROJECT_DIR } from "./config.js";
 import { applyAnswer, broadcastBoard } from "./connection.js";
 import { setupStarted, startSetup } from "./first-boot.js";
-import { findByKey, liveSessions } from "./registry.js";
+import { getLive, liveSessions } from "./registry.js";
 import { setOwnerRules } from "./owner-rules.js";
 import { noteOwnerText } from "./owner-requests.js";
 
@@ -30,7 +30,8 @@ import { noteOwnerText } from "./owner-requests.js";
  * (turn-end.text-wait.js), which the owner's message resets, and its SDK id and owner switches
  * (owner-rules.js, #222).
  * Its kept bug requests too (owner-requests.js, #319).
- * @typedef {import("./connection.js").PendingHolder & import("./owner-rules.js").RulesState & import("./owner-requests.js").RequestsHolder & { textWait?: import("./turn-end.text-wait.js").TextWait }} PendingHolder */
+ * His newest typed text too (#327, `lastTyped`).
+ * @typedef {import("./connection.js").PendingHolder & import("./owner-rules.js").RulesState & import("./owner-requests.js").RequestsHolder & { textWait?: import("./turn-end.text-wait.js").TextWait, lastTyped?: string }} PendingHolder */
 /** @typedef {(obj: OutMsg) => void} Send */
 
 /** Execute an approved promotion: move the capability project→plugin and mark it
@@ -159,19 +160,48 @@ function ownWordsTurn(task) {
   );
 }
 
-/** Where the owner's answer on a card goes (#156): the live session whose key is the card's
- * `askedBy`, else the answering page's session. @param {Task | undefined} task
- * @param {InboxLike} inbox the answering page's session inbox
+/** Starts a closed chat again in the background (session.js sets it; #327). Undefined: the chat is
+ * deleted or unknown. @type {(id: string) => import("./connection.js").LiveSession | undefined} */
+let reopenChat = () => undefined;
+/** Whether reopenChat would start chat `id` (its transcript is known). @type {(id: string) => boolean} */
+let reopenable = () => false;
+
+/** Set how a closed chat is started again (session.js, at load; a test gives a double).
+ * @param {typeof reopenChat} fn @param {typeof reopenable} [known] */
+export function setReopenChat(fn, known = () => false) {
+  reopenChat = fn;
+  reopenable = known;
+}
+
+/** The refusal of the owner's answer on a card whose chat is closed, while the project is paused
+ * (#327): no chat starts under the pause, so the answer is not recorded and the card stays open.
+ * Undefined when the answer may go. @param {Extract<ClientMsg, { type: "task_update" }>} msg
+ * @returns {string | undefined} */
+function pausedReopen(msg) {
+  if (msg.op !== "update" || msg.answer == null) return undefined;
+  const task = features()
+    .tasks.readTasks()
+    .find((t) => t.id === String(msg.id));
+  const id = task?.kind === "question" ? task.askedBy : undefined;
+  if (!id || getLive(id) || !reopenable(id) || !features().tasks.isPaused(PROJECT_DIR)) return undefined; // prettier-ignore
+  return "The project is paused.\nThis card's chat is closed and does not start under the pause.\nAnswer it again after Continue.";
+}
+
+/** Where the owner's answer on a card goes (#156): the live session whose SDK id (#327) is the
+ * card's `askedBy`; a closed chat that asked is started again in the background and gets it
+ * (#327); else (no `askedBy`, a deleted or unknown chat) the answering page's session.
+ * @param {Task | undefined} task @param {InboxLike} inbox the answering page's session inbox
  * @returns {{ asker: import("./connection.js").LiveSession | undefined, to: InboxLike }} */
 function answerTarget(task, inbox) {
-  const asker = findByKey(task?.askedBy ?? null);
+  const id = task?.askedBy;
+  const asker = getLive(id ?? null) ?? (id ? reopenChat(id) : undefined);
   return { asker, to: asker?.inbox ?? inbox };
 }
 
-/** An answered board question goes to the session that asked (#156): the live session whose key
- * is the task's `askedBy` gets the answer turn and the banner; the page that answered gets the
- * banner too. No live asker (it ended, or an older task with no `askedBy`): the session of the
- * page that answered gets the turn, as before.
+/** An answered board question goes to the session that asked (#156): the session whose SDK id is
+ * the task's `askedBy` (live, or its closed chat started again, #327) gets the answer turn and the
+ * banner; the page that answered gets the banner too. No such chat (deleted, unknown, or an older
+ * task with no `askedBy`): the session of the page that answered gets the turn, as before.
  * @param {Task} task @param {Send} send the answering page's session send @param {InboxLike} inbox its inbox */
 function deliverAnswer(task, send, inbox) {
   const { asker, to } = answerTarget(task, inbox);
@@ -219,7 +249,7 @@ function afterBoardOp(msg, { list, info, removal, weekly }, send, inbox) {
  * approved promotion (promotion_run). Split out of handleClientMessage to keep its
  * branch complexity in check. Returns true if handled.
  * @param {ClientMsg} msg @param {Send} send @param {InboxLike} inbox
- * @param {string} [key] the page's session's key (#156) @returns {boolean} */
+ * @param {string | null} [key] the page's session's SDK id (#156, #327) @returns {boolean} */
 function handleBoardMessage(msg, send, inbox, key) {
   if (msg.type === "task_update") {
     // A hand-made op (flow, add, objective, complete_open…) never reaches the store from here.
@@ -231,11 +261,10 @@ function handleBoardMessage(msg, send, inbox, key) {
     }
     // The owner's own click: the one origin allowed to remove an open flow task. `typed: true`
     // marks words the owner typed: Other, which closes the card and records nothing (#288).
-    const { list, error, info, accept, removal, weekly } = features().tasks.applyTaskOp(
-      msg,
-      new Date().toISOString(),
-      { by: "owner", session: key },
-    );
+    const paused = pausedReopen(msg);
+    const { list, error, info, accept, removal, weekly } = paused
+      ? { list: features().tasks.readTasks(), error: paused }
+      : features().tasks.applyTaskOp(msg, new Date().toISOString(), { by: "owner", session: key ?? undefined }); // prettier-ignore
     send({ type: "tasks", tasks: list });
     if (error) {
       // The card is still open: the page gives its buttons back (#164).
@@ -358,7 +387,7 @@ export function validCid(cid) {
 function handleUserInput(msg, { send, inbox, holder, session }) {
   // A new user turn — prune completed agent tasks so the board reflects live
   // work instead of accumulating a graveyard of done items across the session.
-  const pruned = features().tasks.pruneDoneTasks();
+  const pruned = features().tasks.pruneDoneTasks(holder.id ?? undefined); // its own tasks only (#327)
   if (pruned) send({ type: "tasks", tasks: pruned });
   // The owner spoke: a text wait no longer stands, and the next one may be sent back again (#153).
   if (holder.textWait) Object.assign(holder.textWait, { sent: false, line: "" });
@@ -368,7 +397,11 @@ function handleUserInput(msg, { send, inbox, holder, session }) {
   inbox.push(turn);
   // The owner's own typed words that say bug or outage are kept for the bug route (#319); a text
   // the page built itself (`built`) is not his request.
-  if (msg.built !== true) noteOwnerText(holder, msg.text);
+  // His newest typed words are kept too (#327): the tasks tool's `persistent` asks them for the word.
+  if (msg.built !== true) {
+    noteOwnerText(holder, msg.text);
+    holder.lastTyped = msg.text;
+  }
   if (refused.length) send({ type: "status", text: refusedBanner(refused) });
   // The page shows this turn as pending until the ack; the ack's chat entry (stamped in deliver)
   // takes its place in the chat. An image-only turn has no text, so no history item. A turn with no
@@ -384,9 +417,9 @@ function handleUserInput(msg, { send, inbox, holder, session }) {
 /**
  * @param {import("ws").RawData} raw
  * @param {{ log: (dir: string, obj: OutMsg) => void, send: Send, inbox: InboxLike, holder: PendingHolder, session: SessionState, key?: string }} deps
- *   `key`: the page's session's LiveSession.key (#156), the origin of its board ops
+ *   the origin of the page's board ops is its session's SDK id, `holder.id` (#156, #327)
  */
-export function handleClientMessage(raw, { log, send, inbox, holder, session, key }) {
+export function handleClientMessage(raw, { log, send, inbox, holder, session }) {
   /** @type {ClientMsg} */
   let msg;
   try {
@@ -431,7 +464,7 @@ export function handleClientMessage(raw, { log, send, inbox, holder, session, ke
     } else if (setupStarted()) {
       send(started);
     }
-  } else if (handleBoardMessage(msg, send, inbox, key)) {
+  } else if (handleBoardMessage(msg, send, inbox, holder.id)) {
     // A board mutation (task status/removal, or a promotion approve/reject) —
     // handled and rebroadcast inside the helper.
   } else {

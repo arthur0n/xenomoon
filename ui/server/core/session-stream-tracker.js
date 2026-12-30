@@ -19,15 +19,16 @@ import path from "node:path";
  * strip). Only run_in_background spawns are bridged; foreground sub-agents are
  * not (they'd clutter the board). Idempotent per task_id.
  * @param {{ taskId?: string, toolUseId?: string, desc?: string }} t
- * @param {{ bgSpawns: Set<string>, bgBoard: Map<string, string>, send: Send }} deps
+ * @param {{ bgSpawns: Set<string>, bgBoard: Map<string, string>, send: Send, session?: string }} deps
  */
-function bridgeStart(t, { bgSpawns, bgBoard, send }) {
+function bridgeStart(t, { bgSpawns, bgBoard, send, session }) {
   if (!t.taskId || !t.toolUseId || !bgSpawns.has(t.toolUseId) || bgBoard.has(t.taskId)) return;
   const title = (t.desc ?? "background task").slice(0, 200);
   const { list, id } = features().tasks.addBackgroundTask(
     title,
     "background worker",
     new Date().toISOString(),
+    session,
   );
   bgBoard.set(t.taskId, id);
   send({ type: "tasks", tasks: list });
@@ -74,12 +75,13 @@ function settleAgentTasks(taskId, { runningByTask, send }, status = "") {
  * hard interrupt). Live sub-agents (incl. background workers), the
  * orchestrator's own cross-turn board and every task with a helper's id are preserved
  * (the store skips those: #270, another session's helper is not in this map).
- * @param {{ runningByTask: Map<string, RunningChip>, send: Send }} deps */
-function sweepStragglers({ runningByTask, send }) {
+ * @param {{ runningByTask: Map<string, RunningChip>, send: Send, session?: string }} deps */
+function sweepStragglers({ runningByTask, send, session }) {
   const chips = [...runningByTask.values()];
   const list = features().tasks.closeStragglerTasks(
     new Set(chips.map((v) => v.label)),
     chips.some((v) => v.background),
+    session,
   );
   if (list) send({ type: "tasks", tasks: list });
 }
@@ -268,9 +270,13 @@ function surfaceDenial(message, { agentByTool, send }) {
  * background workers onto the board, deterministically close each sub-agent's own
  * tasks when it finishes, surface auto-denials, and sweep stragglers at turn end.
  * @param {import("@anthropic-ai/claude-agent-sdk").SDKMessage} message
- * @param {{ agentByTool: Map<string, string>, bgSpawns: Set<string>, bgBoard: Map<string, string>, runningByTask: Map<string, RunningChip>, send: Send }} deps
+ * @param {{ agentByTool: Map<string, string>, bgSpawns: Set<string>, bgBoard: Map<string, string>, runningByTask: Map<string, RunningChip>, send: Send, session?: () => string | null }} deps
+ *   `session`: the session's SDK id (#327): a bridged worker's task is its own, and the sweep
+ *   closes only its own stragglers
  */
-export function trackMessage(message, { agentByTool, bgSpawns, bgBoard, runningByTask, send }) {
+export function trackMessage(message, deps) {
+  const { agentByTool, bgSpawns, bgBoard, runningByTask, send } = deps;
+  const session = deps.session?.() ?? undefined;
   if (message.type === "assistant") {
     trackToolUses(message, { agentByTool, bgSpawns });
   } else if (message.type === "system" && message.subtype === "task_started") {
@@ -282,7 +288,7 @@ export function trackMessage(message, { agentByTool, bgSpawns, bgBoard, runningB
     }
     bridgeStart(
       { taskId: message.task_id, toolUseId: message.tool_use_id, desc: message.description },
-      { bgSpawns, bgBoard, send },
+      { bgSpawns, bgBoard, send, session },
     );
   } else if (message.type === "system" && message.subtype === "task_notification") {
     bridgeSettle({ taskId: message.task_id, status: message.status }, { bgBoard, send });
@@ -291,7 +297,7 @@ export function trackMessage(message, { agentByTool, bgSpawns, bgBoard, runningB
   } else if (message.type === "system" && message.subtype === "permission_denied") {
     surfaceDenial(message, { agentByTool, send });
   } else if (message.type === "result") {
-    sweepStragglers({ runningByTask, send });
+    sweepStragglers({ runningByTask, send, session });
   }
 }
 

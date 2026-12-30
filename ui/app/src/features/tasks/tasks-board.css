@@ -260,6 +260,47 @@
   color: var(--red);
 }
 
+/* The owner's pin (#327): a persistent task is in every session's list. */
+.task-pin {
+  background: none;
+  border: none;
+  cursor: pointer;
+  color: var(--text-3);
+  font-size: 12px;
+  line-height: 1;
+  padding: 0 2px;
+}
+
+.task-pin:hover,
+.task-pin.pinned {
+  color: var(--green);
+}
+
+/* Another session waits on a card in its chat (#327): one line each, with Open. */
+.tasks-waiting {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 8px;
+}
+
+.tasks-waiting-row {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--text-2);
+}
+
+.tasks-waiting-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.tasks-waiting-open {
+  color: var(--green);
+}
+
 .activity-head {
   display: flex;
   align-items: center;

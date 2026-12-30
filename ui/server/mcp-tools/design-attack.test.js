@@ -134,6 +134,7 @@ async function flow(issue, to) {
         route: undefined,
         request: undefined,
         nextIssue: undefined,
+        persistent: undefined,
       },
       {},
     ),

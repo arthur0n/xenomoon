@@ -55,6 +55,7 @@ test("sessionList: a pending card is waiting, and `waiting` is the card's text",
   const [e] = list([fake({ pending: [[1, card("Which db?")]], busy: true })]);
   assert.equal(e?.state, "waiting");
   assert.equal(e?.waiting, "Which db?");
+  assert.equal(e?.card, true, "#327: a card in its chat, for another session's page");
 });
 
 test("sessionList: a text wait is waiting without a `waiting` field", () => {
@@ -117,14 +118,22 @@ test("sessionList: a session that asked an open board question is waiting with i
   const q = { id: "q1", title: "Which colour?", owner: "user", status: "pending", kind: "question", askedBy: "asker" }; // prettier-ignore
   const done = { ...q, id: "q2", title: "Old", status: "done", askedBy: "other" };
   const tasks = /** @type {import("../../../lib/types.js").Task[]} */ ([q, done]);
-  const p = statusPayload([fake({ key: "asker" }), fake({ key: "other" })], NOW, ENV, [], {
-    paused: false,
-    externalRuns: 0,
-    tasks,
-  });
+  // `askedBy` is the asking session's SDK id (#327).
+  const p = statusPayload(
+    [fake({ key: "k-asker", id: "asker" }), fake({ key: "k-other", id: "other" })],
+    NOW,
+    ENV,
+    [],
+    {
+      // prettier-ignore
+      paused: false,
+      externalRuns: 0,
+      tasks,
+    },
+  );
   assert.deepEqual(p.sessionList?.[0], {
-    key: "asker",
-    id: null,
+    key: "k-asker",
+    id: "asker",
     state: "waiting",
     lastLine: "",
     waiting: "Which colour?",
@@ -134,11 +143,18 @@ test("sessionList: a session that asked an open board question is waiting with i
 
 test("sessionList: a card's text beats the board question's as `waiting` (#192)", () => {
   const q = { id: "q1", title: "Board one", owner: "user", status: "pending", kind: "question", askedBy: "a" }; // prettier-ignore
-  const p = statusPayload([fake({ key: "a", pending: [[1, card("Card one")]] })], NOW, ENV, [], {
-    paused: false,
-    externalRuns: 0,
-    tasks: /** @type {import("../../../lib/types.js").Task[]} */ ([q]),
-  });
+  const p = statusPayload(
+    [fake({ key: "a", id: "a", pending: [[1, card("Card one")]] })],
+    NOW,
+    ENV,
+    [],
+    {
+      // prettier-ignore
+      paused: false,
+      externalRuns: 0,
+      tasks: /** @type {import("../../../lib/types.js").Task[]} */ ([q]),
+    },
+  );
   assert.equal(p.sessionList?.[0]?.waiting, "Card one");
 });
 
@@ -179,10 +195,11 @@ const flow = (id, issue, session, status = "pending") => ({
   flow: { issue, step: "build", ...(session ? { session } : {}) },
 });
 
-/** The sessionList of sessions `keys` over the board `tasks`. @param {string[]} keys @param {unknown[]} tasks */
+/** The sessionList of sessions `keys` over the board `tasks`; each session's SDK id is its key here
+ * (the board names a session by its id, #327). @param {string[]} keys @param {unknown[]} tasks */
 const held = (keys, tasks) =>
   statusPayload(
-    keys.map((key) => fake({ key })),
+    keys.map((key) => fake({ key, id: key })),
     NOW,
     ENV,
     [],
@@ -264,7 +281,7 @@ test("openKey: a text wait goes to its own session, before a board asker (#192)"
 
 test("openKey: a board asker gives its question and its key (#192)", () => {
   const sessions = [
-    fake({ key: "asker", seq: 1 }),
+    fake({ key: "asker", id: "asker", seq: 1 }),
     fake({ key: "new", lastLine: "newest", seq: 9 }),
   ];
   assert.deepEqual(pick(sessions, [], boardQ("asker")), ["Board one", "asker"]);

@@ -20,19 +20,20 @@ const textOf = (r) => /** @type {{ content: { text?: string }[] }} */ (r).conten
 /** @param {unknown} r */
 const isError = (r) => /** @type {{ isError?: boolean }} */ (r).isError === true;
 
-/** A board with one wait card of #84 in `status`. @param {string} status */
-function waitCard(status) {
+/** A board with one wait card of #84 in `status`, asked by session `askedBy` when given.
+ * @param {string} status @param {string} [askedBy] */
+function waitCard(status, askedBy) {
   const now = new Date().toISOString();
-  const t = { id: "w1", title: "#84 is waiting for the owner. Where does it go next?", owner: "user", status, kind: "question", options: ["build", "design"], issue: 84, wait: true, created: now }; // prettier-ignore
+  const t = { id: "w1", title: "#84 is waiting for the owner. Where does it go next?", owner: "user", status, kind: "question", options: ["build", "design"], issue: 84, wait: true, created: now, ...(askedBy ? { askedBy } : {}) }; // prettier-ignore
   mkdirSync(path.join(scratch, ".xenomoon"), { recursive: true });
   writeFileSync(path.join(scratch, ".xenomoon", "tasks.json"), JSON.stringify([t]));
 }
 
-/** @param {Record<string, unknown>} input */
-async function ask(input) {
+/** @param {Record<string, unknown>} input @param {string} [session] the asking session's SDK id */
+async function ask(input, session) {
   /** @type {unknown[]} */
   const sent = [];
-  const tool = makeAskTool((m) => void sent.push(m), /** @type {any} */ (() => {}));
+  const tool = makeAskTool((m) => void sent.push(m), /** @type {any} */ (() => {}), session);
   const r = await tool.handler(/** @type {any} */ ({ _by: undefined, ...input }), {});
   return { r, sent };
 }
@@ -46,6 +47,24 @@ test("one card (R11d): an open wait card blocks a chat question; nothing is sent
     /^ask refused: one question at a time in the chat: w1 \("wait"\) is still open/,
   );
   assert.deepEqual(sent, []);
+});
+
+test("#327: session B's open card does not block a question of session A; it still blocks B's", async () => {
+  waitCard("pending", "B");
+  const a = await ask({ kind: "how-far", issue: 84 }, "A");
+  assert.equal(isError(a.r), false, textOf(a.r));
+  waitCard("pending", "B");
+  const b = await ask({ kind: "how-far", issue: 84 }, "B");
+  assert.match(textOf(b.r), /^ask refused: one question at a time in the chat: w1/);
+});
+
+test("#327: the setup questions are one per project: B's open setup card blocks A's setup question", async () => {
+  const now = new Date().toISOString();
+  const t = { id: "s1", title: "Which branch?", owner: "user", status: "pending", kind: "question", preset: "branches", askedBy: "B", created: now }; // prettier-ignore
+  mkdirSync(path.join(scratch, ".xenomoon"), { recursive: true });
+  writeFileSync(path.join(scratch, ".xenomoon", "tasks.json"), JSON.stringify([t]));
+  const { r } = await ask({ kind: "develop" }, "A");
+  assert.match(textOf(r), /^ask refused: one question at a time in the chat: s1 \("branches"\)/);
 });
 
 test("one card (R11d): a closed wait card does not block", async () => {

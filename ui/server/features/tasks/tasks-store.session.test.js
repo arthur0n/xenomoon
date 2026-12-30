@@ -9,7 +9,7 @@ import { mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "no
 import path from "node:path";
 import { testTempDir } from "../../../lib/test-temp-dir.js";
 import { asProjectServer, startedOn } from "../../core/gh-identity-test-support.js";
-import { trackSession, untrackSession } from "../../core/registry.js";
+import { dropLive, registerLive, trackSession, untrackSession } from "../../core/registry.js";
 
 after(asProjectServer(undefined));
 
@@ -26,16 +26,24 @@ const NOW = "2026-12-26T00:00:00.000Z";
 const W = "waiting-owner";
 const WHY = "The owner must choose.";
 
-/** A live session in the registry with `key` and its last line. @param {string} key */
-const live = (key) => /** @type {LiveSession} */ (/** @type {unknown} */ ({ key, lastLine: `session ${key} at work` })); // prettier-ignore
+/** A live session in the registry with SDK id `id` (#327: the board names it by its id) and its
+ * last line. @param {string} id */
+const live = (id) => /** @type {LiveSession} */ (/** @type {unknown} */ ({ key: `key-${id}`, id, lastLine: `session ${id} at work` })); // prettier-ignore
 const A = live("A");
 const B = live("B");
+/** Session `ls` ends: out of the registry. @param {LiveSession} ls */
+const end = (ls) => {
+  untrackSession(ls);
+  dropLive(/** @type {string} */ (ls.id));
+};
 
 beforeEach(() => {
   rmSync(dir, { recursive: true, force: true });
   startedOn(path.join(dir, "settings.json"));
-  trackSession(A);
-  trackSession(B);
+  for (const ls of [A, B]) {
+    trackSession(ls);
+    registerLive(/** @type {string} */ (ls.id), ls);
+  }
 });
 
 /** One open flow task per entry, at Build unless `at` says otherwise.
@@ -87,7 +95,7 @@ test("A holds #1: B's move, slice mark and op next are refused naming A, nothing
 
 test("A gone: B takes #1 with its next move", () => {
   seed([{ issue: "1", session: "A" }]);
-  untrackSession(A);
+  end(A);
   const r = by("B", { op: "flow", issue: 1, to: W, why: WHY });
   assert.equal(r.error, undefined);
   assert.equal(flowOf("1")?.session, "B");
@@ -119,7 +127,7 @@ test("a repo key: x#1 held by A is refused for B naming A and x#1, free for A an
   const list = /** @type {Task[]} */ ([{ id: "t1", title: "x#1", owner: "agent", status: "in_progress", kind: "flow", created: NOW, flow: { issue: "x#1", at: "build", triage: 0, fix: 0, session: "A" } }]); // prettier-ignore
   assert.match(store.heldRefusalFor(list, "x#1", "B", `op "flow"`) ?? "", /^op "flow" refused: x#1 is held by session A /); // prettier-ignore
   assert.equal(store.heldRefusalFor(list, "x#1", "A", `op "flow"`), undefined);
-  untrackSession(A);
+  end(A);
   assert.equal(store.heldRefusalFor(list, "x#1", "B", `op "flow"`), undefined);
 });
 
@@ -128,7 +136,7 @@ const { guardHeld } = await import("../../mcp-tools/held-guard.js");
 const { makeDesignTool } = await import("../../mcp-tools/design-tool.js");
 const { renderRecord } = await import("../../../lib/issue-kinds.js");
 
-test("B's update or remove of A's goal is refused naming A; B's own goal, the owner and a gone A pass", () => {
+test("B's update or remove of A's goal is refused naming A, also once A's chat is closed (#327); B's own goal and the owner pass", () => {
   mkdirSync(dir, { recursive: true });
   const goal = (/** @type {string} */ id, /** @type {string} */ session) => ({ id, title: id, owner: "user", status: "in_progress", kind: "objective", created: NOW, session }); // prettier-ignore
   writeFileSync(tasksFile, JSON.stringify([goal("ga", "A"), goal("gb", "B")]));
@@ -143,8 +151,8 @@ test("B's update or remove of A's goal is refused naming A; B's own goal, the ow
   assert.equal(by("A", { op: "update", id: "ga", title: "goal A" }).error, undefined);
   const owner = store.applyTaskOp({ op: "update", id: "ga", status: "done" }, NOW, { by: "owner", session: "B" }); // prettier-ignore
   assert.equal(owner.error, undefined);
-  untrackSession(A);
-  assert.equal(by("B", { op: "remove", id: "ga" }).error, undefined);
+  end(A);
+  assert.match(by("B", { op: "remove", id: "ga" }).error ?? "", /^op "remove" refused: ga is the goal of session A, whose chat is closed\./); // prettier-ignore
 });
 
 test("a write tool on A's issue (design publish) is refused for B naming A before it runs; A's own call runs", async () => {
@@ -250,16 +258,18 @@ test("A and B each set a goal: both stay open, each reads its own in summarize a
   );
 });
 
-test("a goal whose session is gone is the shared one: the next goal a session sets replaces it", () => {
+test("#327: a goal whose chat is closed stays its own: B's goal is set beside it, and A reopened reads its goal again", () => {
   seed([]);
   by("A", { op: "objective", title: "goal A" });
   const id = goals()[0]?.id;
-  untrackSession(A);
+  end(A);
   by("B", { op: "objective", title: "goal B" });
   assert.deepEqual(
-    goals().map((t) => [t.id, t.title, t.session]),
-    [[id, "goal B", "B"]],
+    goals().map((t) => [t.title, t.session]),
+    [["goal A", "A"], ["goal B", "B"]], // prettier-ignore
   );
+  assert.equal(goals()[0]?.id, id);
+  assert.match(store.summarize(store.readTasks(), "A"), /^OBJECTIVE: goal A\n/);
 });
 
 test("an old goal with no session is replaced as today, and taken by the session that sets it", () => {

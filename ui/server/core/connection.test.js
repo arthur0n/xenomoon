@@ -130,7 +130,7 @@ test("evaluateGrace: by default the hold reads the session and the board through
   let board = { ok: true, tasks: [] };
   useFeatures(/** @type {never} */ ({ tasks: { readTasksChecked: () => board } }));
   const asked = makeLs();
-  asked.ls.key = "k-asker";
+  asked.ls.id = "k-asker"; // askedBy names the session by its SDK id (#327)
   board = { ok: false };
   evaluateGrace(asked.ls);
   t.mock.timers.tick(75_000);

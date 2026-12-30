@@ -14,6 +14,8 @@
 import { readAutonomous } from "../autonomous/autonomous-store.js";
 import { runChecks } from "./pulse-checks.js";
 import { isPaused } from "../tasks/pause.js";
+import { readTasks } from "../tasks/tasks-store.js";
+import { flowIssueOf, isOpenFlow } from "../../../lib/flow-key.js";
 import { PROJECT_DIR } from "../../core/config.js";
 import {
   readPulse,
@@ -28,7 +30,8 @@ import {
 /** @typedef {import("@anthropic-ai/claude-agent-sdk").SDKUserMessage} SDKUserMessage */
 /** @typedef {import("../../../lib/types.js").OutMsg} OutMsg */
 /** @typedef {import("../../../lib/types.js").PulseItem} PulseItem */
-/** @typedef {{ id: number, push: (m: SDKUserMessage) => void, send: (o: OutMsg) => void, isBusy: () => boolean, lastActive: number }} PulseSession */
+/** `sid`: the session's SDK id, read when news is routed (#327; null until the SDK names it).
+ * @typedef {{ id: number, push: (m: SDKUserMessage) => void, send: (o: OutMsg) => void, isBusy: () => boolean, lastActive: number, sid?: () => string | null | undefined }} PulseSession */
 
 /** Live sessions, newest activity wins delivery. @type {Map<number, PulseSession>} */
 const sessions = new Map();
@@ -77,12 +80,65 @@ function beatTurn(n, items) {
 /** The real pause reader and sweep; tests replace them through beatNow. @type {BeatDeps} */
 const BEAT_DEPS = { paused: () => isPaused(PROJECT_DIR), checks: runChecks };
 
-/** Inject the beat turn into the session most recently active, unless it is busy or the project
- * is paused now (asked at delivery, #159: a beat skipped under the pause is not kept).
+/** News on an issue an open session held, kept until it is delivered (#327): by issue, so it goes
+ * to whoever holds the issue at delivery, and a session's end does not drop it.
+ * @type {Map<string, { n: number, items: PulseItem[] }>} */
+const kept = new Map();
+
+/** The issue a Pulse item names, if any. @param {PulseItem} item */
+const issueOf = (item) => /^issue:(\d+):/.exec(item.id)?.[1];
+
+/** The open session that holds `issue` now (#327): its open flow on the board carries that
+ * session's SDK id. None for an issue no open session holds.
+ * @param {string | undefined} issue @param {import("../../../lib/types.js").Task[]} board
+ * @returns {PulseSession | undefined} */
+function holderOf(issue, board) {
+  const flow = issue ? board.find((t) => isOpenFlow(t) && flowIssueOf(t) === issue) : undefined;
+  const sid = flow?.flow?.session;
+  if (!sid) return undefined;
+  for (const s of sessions.values()) if (s.sid?.() === sid) return s;
+  return undefined;
+}
+
+/** The most recently active session that is free, if any. @returns {PulseSession | undefined} */
+function freeTarget() {
+  let best;
+  for (const s of sessions.values())
+    if (!s.isBusy() && (!best || s.lastActive > best.lastActive)) best = s;
+  return best;
+}
+
+/** Deliver the kept news (#327): each issue's news goes to the session that holds the issue now,
+ * once it is free; news on an issue no open session holds any more goes to the most recently
+ * active session that is free. @param {import("../../../lib/types.js").Task[]} board */
+function flushKept(board) {
+  for (const [issue, k] of kept) {
+    const s = holderOf(issue, board) ?? freeTarget();
+    if (s && !s.isBusy()) {
+      kept.delete(issue);
+      s.push(beatTurn(k.n, k.items));
+    }
+  }
+}
+
+/** Inject the beat turn, unless the project is paused now (asked at delivery, #159: a beat skipped
+ * under the pause is not kept). News on an issue an open session holds is kept for that issue and
+ * goes to its holder at delivery (#327); the rest goes to the session most recently active, unless it is busy.
  * @param {number} n @param {PulseItem[]} fired @param {() => boolean} paused */
 function deliver(n, fired, paused) {
+  if (paused()) return;
+  const board = readTasks();
+  /** @type {PulseItem[]} */
+  const rest = [];
+  for (const item of fired) {
+    const issue = issueOf(item);
+    if (!issue || !holderOf(issue, board)) rest.push(item);
+    // One entry per item id: the newest replaces the older (#327).
+    else kept.set(issue, { n, items: [...(kept.get(issue)?.items ?? []).filter((i) => i.id !== item.id), item] }); // prettier-ignore
+  }
+  flushKept(board);
   const live = target(); // re-resolve: the async checks may have outlived the old target
-  if (live && !live.isBusy() && !paused()) live.push(beatTurn(n, fired));
+  if (rest.length && live && !live.isBusy()) live.push(beatTurn(n, rest));
 }
 
 /** One beat. Runs the checks, keeps only NEW or CHANGED items, injects a turn if there are any.
@@ -91,6 +147,7 @@ function deliver(n, fired, paused) {
  * @param {BeatDeps} deps */
 async function beat({ paused, checks }) {
   if (beating || paused()) return;
+  if (kept.size) flushKept(readTasks());
   const state = readPulse();
   if (!state.active || state.sleeping) return;
   // Autonomous owns the session while it runs; a second injector would double-drive the Hive.
@@ -154,7 +211,7 @@ export function registerSession(s) {
 
 /** @param {number} id */
 export function unregisterSession(id) {
-  sessions.delete(id);
+  sessions.delete(id); // its kept news stays, by issue, for whoever holds the issue next (#327)
   syncTimer();
 }
 

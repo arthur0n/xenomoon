@@ -21,7 +21,7 @@ import { reduce } from "./reducer.js";
  * @property {() => void} markReconnecting - status "reconnecting…"
  * @property {() => void} markEnded - quick retries spent: running cleared, status "server away — trying again" (#312)
  * @property {(text: string, images?: string[], files?: string[]) => string} addUser - a typed turn (`files`: the dropped files' names), pending until its `user_ack`; returns its cid
- * @property {(status: unknown) => void} markLiveSessions - one status stream message: its `sessionList` keys become `liveKeys` (#271); the same keys change nothing
+ * @property {(status: unknown) => void} markLiveSessions - one status stream message: its `sessionList` keys become `liveKeys` (#271) and its rows `liveRows` (#327); the same ones change nothing
  */
 
 /** The status while the page keeps trying a server that is away (a restart, #312). */
@@ -38,6 +38,23 @@ export function liveSessionKeys(status) {
   return /** @type {unknown[]} */ (list)
     .map((e) => /** @type {{ key?: unknown } | null} */ (e)?.key)
     .filter((k) => typeof k === "string");
+}
+
+/** The live sessions of one status stream message as the Tasks list reads them (#327): key, SDK id,
+ * and the text of the card it waits on (`card: true` entries only). An entry without a string key
+ * is skipped. @param {unknown} status @returns {import("./state.js").LiveRow[]} */
+export function liveSessionRows(status) {
+  const list = /** @type {{ sessionList?: unknown } | null} */ (status)?.sessionList;
+  if (!Array.isArray(list)) return [];
+  return /** @type {Array<{ key?: unknown, id?: unknown, waiting?: unknown, card?: unknown } | null>} */ (
+    list
+  ).flatMap((e) => {
+    // prettier-ignore
+    if (typeof e?.key !== "string") return [];
+    const id = typeof e.id === "string" ? e.id : null;
+    const waiting = e.card === true && typeof e.waiting === "string" ? { waiting: e.waiting } : {};
+    return [{ key: e.key, id, ...waiting }];
+  });
 }
 
 /** A client turn id in the server's `[A-Za-z0-9_-]{1,64}` rule (a random UUID).
@@ -105,9 +122,12 @@ export function makeStore({ newCid = defaultCid } = {}) {
     },
     markLiveSessions: (status) => {
       const keys = liveSessionKeys(status);
-      const now = api.getState().liveKeys;
-      if (keys.length === now.length && keys.every((k, i) => k === now[i])) return;
-      update((s) => ({ ...s, liveKeys: keys }));
+      const rows = liveSessionRows(status);
+      const { liveKeys: now, liveRows: was } = api.getState();
+      const sameKeys = keys.length === now.length && keys.every((k, i) => k === now[i]);
+      const sameRows = JSON.stringify(rows) === JSON.stringify(was);
+      if (sameKeys && sameRows) return;
+      update((s) => ({ ...s, liveKeys: sameKeys ? now : keys, liveRows: sameRows ? was : rows }));
     },
   };
 }

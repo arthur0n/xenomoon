@@ -77,6 +77,7 @@ import { saveRequestsOnId } from "./owner-requests.js";
  *   ownerAsks?: import("./owner-requests.js").OwnerRequest[],
  *   ownerTyped?: import("./owner-requests.js").OwnerRequest[],
  *   setupChat?: boolean,
+ *   lastTyped?: string,
  *   compactHint?: import("./compact-hint.js").CompactHint,
  * }} LiveSession */
 /** What the pending writers need: the Map plus the activity stamp they bump (a LiveSession fits).
@@ -524,17 +525,22 @@ export function buildSessionHooks({ ls, send, session, runningByTask }) {
   // ever changes. Announce the id once so a fresh page learns its reconnect key.
   const onSessionId = (/** @type {string} */ id) => {
     if (ls.announced && ls.id === id) return;
-    if (ls.id && ls.id !== id) dropLive(ls.id);
+    if (ls.id && ls.id !== id) {
+      dropLive(ls.id);
+      // A resumed chat the SDK names anew keeps its tasks, goal, questions and issues (#327).
+      const moved = features().tasks.moveSession(ls.id, id);
+      if (moved) broadcastBoard({ type: "tasks", tasks: moved });
+    }
     ls.id = id;
     registerLive(id, ls);
     saveOnId(ls); // a switch clicked before the id is kept under this session's id (#222)
     saveRequestsOnId(ls); // and a bug request typed before it (#319)
     chatNamed(PROJECT_DIR, id, ls.setupChat === true); // the setup chat's id, or another chat ends setup (#334)
     saveChatOf(ls); // and the chat placed before it (#176)
-    if (!ls.announced) {
-      ls.announced = true;
-      send({ type: "session", id, key: ls.key });
-    }
+    // The page learns its id the first time and again whenever the SDK names the chat anew (#327):
+    // its Tasks list filters by this id.
+    ls.announced = true;
+    send({ type: "session", id, key: ls.key });
   };
   // Re-evaluate the detach grace at each turn boundary (busy flips): keep a detached session alive
   // while a sub-agent runs, start the idle window once it goes quiet.

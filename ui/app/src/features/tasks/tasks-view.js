@@ -8,6 +8,7 @@ import { answerShown, cardParts } from "../approvals/card-rules.js";
 import { isAsyncTodo } from "../../../../lib/async-todo.js";
 import { flowIssueOf, isOpenFlow } from "../../../../lib/flow-key.js";
 import { parseIssueRef } from "../../../../lib/issue-ref.js";
+import { pageShows } from "../../../../lib/task-reach.js";
 
 /** @typedef {import("../../../../lib/types.js").Task} Task */
 /** @typedef {Readonly<Record<string, string>>} StatusTable */
@@ -17,13 +18,26 @@ export const FADE_AFTER_MS = 5000;
 /** The fade itself; must match the `.task-row.fading` CSS transition in features/tasks/tasks-board.css. */
 export const FADE_MS = 420;
 
-/** The keys of the project's other live sessions, as the page knows them.
- * @typedef {ReadonlySet<string>} OtherSessions */
+/** The SDK ids of the project's other live sessions, as the page knows them (the board names a
+ * session by its id, #327). @typedef {ReadonlySet<string>} OtherSessions */
 
-/** The project's other live sessions: every live key (the status stream's, store.js liveKeys) but
- * this page's own session key. Before the stream's first message, or with one session, none.
- * @param {readonly string[]} liveKeys @param {string | undefined} ownKey @returns {OtherSessions} */
-export const otherSessions = (liveKeys, ownKey) => new Set(liveKeys.filter((k) => k !== ownKey));
+/** The project's other live sessions: every live id (the status stream's, store.js liveRows) but
+ * this page's own. Before the stream's first message, or with one session, none.
+ * @param {readonly (string | null)[]} liveIds @param {string | null | undefined} own
+ * @returns {OtherSessions} */
+export const otherSessions = (liveIds, own) =>
+  new Set(/** @type {string[]} */ (liveIds.filter((k) => k && k !== own)));
+
+/** One line per other live session that waits on a card in its chat (#327): its card's text and
+ * where Open goes (that session's page, by its key). The owner answers there.
+ * @param {readonly import("../../core/state.js").LiveRow[]} rows @param {string | undefined} ownKey
+ * @returns {Array<{ key: string, text: string, href: string }>} */
+export const waitingSessions = (rows, ownKey) =>
+  rows.flatMap((r) =>
+    r.key !== ownKey && r.waiting
+      ? [{ key: r.key, text: r.waiting, href: `?session=${encodeURIComponent(r.key)}` }]
+      : [],
+  );
 
 /** A goal another live session set (#271): its `session` is one of `others`. The server's rule: a
  * goal with no session, or whose session is gone, is the shared one, so it is not marked.
@@ -82,11 +96,17 @@ export const agentsNowLine = (n) => (n > 0 ? `${n} agent${n === 1 ? "" : "s"} no
  * the board, never in the count. A how-far or ordinary question still shows. An agent task of an
  * issue with a shown open flow row is drawn under that row (`groups`, issueGroups, #305), not in
  * `visible`; it still counts.
+ * Only what this page's session `me` may see is shown (#327, ui/lib/task-reach.js pageShows): its
+ * own tasks and goal, the shared ones, the issues no other open session holds, and every open card
+ * and to-do of any session; no `me` (before the SDK names the session): every task.
  * @param {readonly Task[]} tasks @param {ReadonlySet<string>} dismissed
  * @param {OtherSessions} [others] the project's other live sessions
+ * @param {string | null} [me] this page's session's SDK id
  * @returns {{ visible: Task[], live: number, groups: Map<string, IssueGroup> }} */
-export function boardList(tasks, dismissed, others) {
+export function boardList(tasks, dismissed, others, me) {
+  const isOpen = (/** @type {string} */ id) => id === me || !!others?.has(id);
   const shown = tasks
+    .filter((t) => pageShows(t, me, isOpen))
     .filter((t) => !dismissed.has(t.id) && !isSetupPreset(t.preset))
     .sort((a, b) => Number(pinned(b, others)) - Number(pinned(a, others)));
   const groups = issueGroups(shown);

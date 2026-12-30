@@ -40,7 +40,9 @@ import {
 } from "../features/transcripts/session-names.js";
 import { projectSessionNamesFile } from "../../lib/project-paths.js";
 import { writeTranscript } from "../features/transcripts/transcript-write.js";
+import { chatKnown } from "../core/chat-known.js";
 import { readTasks, readTasksChecked, reapHandoffs } from "../features/tasks/tasks-store.js";
+import { dropChat, forgetUnknownSessions } from "../features/tasks/tasks-store.chats.js";
 import { restoreOtherAtStart } from "../core/restore-other.js";
 import { readBuildOutside } from "../../lib/project-settings.js";
 import { startCompactHint } from "../core/compact-hint.js";
@@ -430,11 +432,21 @@ startCompactHint({
 // The sessions are named again 5 min after the project's work stopped (#313).
 startIdleNaming({ subscribe: onStatusChange, running: runningNow, start: sessionNames.start });
 
+/** Delete a closed chat (#313): its transcript and saved name, then its unfinished tasks and goal;
+ * never an issue or its card (#327, tasks-store.reach.js dropChatTasks).
+ * @param {string} id @returns {boolean} */
+function deleteChat(id) {
+  const ok = sessionNames.deleteSession(id);
+  const board = ok ? dropChat(id) : null;
+  if (board) broadcastBoard({ type: "tasks", tasks: board });
+  return ok;
+}
+
 const server = http.createServer(
   makeRequestHandler({
     getRoutes: GET_ROUTES,
     postRoutes: POST_ROUTES,
-    deleteSession: sessionNames.deleteSession, // the transcript and its saved name (#313)
+    deleteSession: deleteChat, // the transcript and its saved name (#313), its tasks (#327)
     stopSession: stopSessionByKey,
     handleAgentApi,
     appPage: makeAppPage({ state: appBuild.state }),
@@ -495,6 +507,8 @@ function onListening() {
   reapHandoffs();
   // #288: no session lives across a restart, so every wait answered by Other with no card gets it back.
   restoreOtherAtStart();
+  // #327: a task or goal of a chat that is not on disk loses that mark, so every session sees it.
+  forgetUnknownSessions((id) => chatKnown(id));
   // Prune git records of crashed Kimi worktrees (surviving dirs are kept — they may hold
   // an unreviewed diff); report how many are still parked for review.
   const kimiLeft = sweepKimiWorktrees();

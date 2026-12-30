@@ -4,6 +4,7 @@
 // database yes (#269). One place gates, logs, refuses.
 import { readTasks } from "../features/tasks/tasks-store.js";
 import { readComments } from "../features/tasks/tasks-store.comments.js";
+import { inReachOf } from "../features/tasks/tasks-store.reach.js";
 import { findOpenFlow, questionGate, questionIssue, stateOf } from "../features/tasks/flow-task.js";
 import { DB_ASK_RULE, isDbAsk } from "../../lib/db-ask.js";
 import { parseIssueRef } from "../../lib/issue-ref.js";
@@ -35,8 +36,10 @@ const MOVED = "question refused: the board changed during the check; ask again."
  *   log: import("../core/connection.js").LiveSession["log"],
  *   preset?: string,
  *   text?: string,
+ *   session?: string,
  * }} q `preset`: the preset of a preset ask (a setup preset passes); `text`: every text the owner
- *   sees (db-ask.js ownerText), checked for a database yes first (#269)
+ *   sees (db-ask.js ownerText), checked for a database yes first (#269); `session`: the asking
+ *   session's SDK id (#327)
  * @param {GateDeps} [deps]
  * @returns {Promise<{ content: { type: "text", text: string }[], isError: true } | undefined>}
  */
@@ -48,7 +51,9 @@ export async function refuseQuestion(q, deps = {}) {
   const opts = { preset: q.preset, buildOutside: readBuildOutside(projectDir), main: q.agent === "main", ...toolIssueScope() }; // prettier-ignore
   // A card never offers an issue only for CLAUDE.md, .gitignore or library entries (#331).
   if (offersSetupIssue(`${q.question}\n${q.text ?? ""}`)) return refused(q, { message: `question refused: ${SETUP_RULE} Ask instead whether the change goes into the current issue.`, why: "setup-issue" }); // prettier-ignore
-  const list = tasks();
+  // A question that names no issue counts only this session's issues and the free ones (#327).
+  const board = () => (named(q.issue) ? tasks() : inReachOf(tasks(), q.session));
+  const list = board();
   const effective = questionIssue(list, q.issue, opts);
   // A database yes is refused first, at every stop but Direction and Design (#269).
   if (asksDbYes(q, list, effective)) return refused(q, { message: `question refused: ${DB_ASK_RULE}`, why: "db-ask", issue: effective }); // prettier-ignore
@@ -62,11 +67,14 @@ export async function refuseQuestion(q, deps = {}) {
     readComments: deps.readComments ?? readComments,
   });
   if (!comments.ok) return refused(q, { ...comments, why: "pr-comments", issue: effective });
-  const fresh = tasks();
+  const fresh = board();
   if (questionIssue(fresh, q.issue, opts) !== effective) return refused(q, { message: MOVED, why: "board-moved", issue: effective }); // prettier-ignore
   const again = questionGate(fresh, q.issue, opts);
   return again.ok ? undefined : refused(q, again);
 }
+
+/** Does the question name an issue? @param {string | number | undefined} issue */
+export const named = (issue) => issue != null && String(issue).trim() !== "";
 
 /** Where a database yes may still be part of the question: the owner's own decisions on the goal
  * and the Design (#269). */

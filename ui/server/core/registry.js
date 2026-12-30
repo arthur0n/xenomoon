@@ -17,6 +17,10 @@ export function getLive(id) {
   return id ? live.get(id) : undefined;
 }
 
+/** Is the session with this SDK id open now (#327: the board names a session by its id)?
+ * @param {string | null | undefined} id @returns {boolean} */
+export const isLiveId = (id) => getLive(id ?? null) !== undefined;
+
 /** @param {string} id @param {LiveSession} ls */
 export function registerLive(id, ls) {
   live.set(id, ls);

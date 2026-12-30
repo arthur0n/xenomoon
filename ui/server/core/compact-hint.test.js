@@ -6,7 +6,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 const { startCompactHint, hintLine } = await import("./compact-hint.js");
 const { turnEndNudge, countPushes } = await import("./turn-end.js");
-const { onStatusChange, nextActivity } = await import("./registry.js");
+const { onStatusChange, nextActivity, registerLive, dropLive } = await import("./registry.js");
 const { runningCount } = await import("./http/status.js");
 const { buildSessionHooks } = await import("./connection.js");
 const { features, useFeatures } = await import("./feature-port.js");
@@ -401,6 +401,20 @@ test("9. the chat line stays after the hint is hidden", () => {
   r.change();
   assert.deepEqual(hints(s), [true, false]);
   assert.deepEqual(lines(s), [hintLine(62)], "the hide sends no line and removes none");
+});
+
+test("#327: a chat's own unfinished issue (held by its SDK id, not its page key) is its work: no hint", () => {
+  const s = { ...chat(62), key: "key-A", id: "A" };
+  registerLive("A", /** @type {never} */ (s));
+  try {
+    const own = { ...flow("build"), flow: { ...flow("build").flow, session: "A" } };
+    const r = rig({ sessions: [s], tasks: [/** @type {Task} */ (own)] });
+    r.change();
+    r.tick();
+    assert.deepEqual(s.sent, []);
+  } finally {
+    dropLive("A");
+  }
 });
 
 test("10. nothing sends /compact: only the line and the hint ever go out", () => {

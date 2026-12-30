@@ -81,6 +81,25 @@ void test("a status stream message with two live sessions gives the other key; t
   assert.deepEqual(otherSessions(store.getState().liveKeys, "k1"), new Set());
 });
 
+void test("#327 the stream's sessions become liveRows: SDK id, and the card text only of a card entry; the same rows notify no one", () => {
+  const store = makeStore();
+  const list = [
+    { key: "k1", id: "A", waiting: "busy line" },
+    { key: "k2", id: "B", waiting: "Allow Bash?", card: true },
+    { key: "k3", id: null },
+  ];
+  store.markLiveSessions({ sessionList: list });
+  assert.deepEqual(store.getState().liveRows, [
+    { key: "k1", id: "A" },
+    { key: "k2", id: "B", waiting: "Allow Bash?" },
+    { key: "k3", id: null },
+  ]);
+  let calls = 0;
+  store.api.subscribe(() => (calls += 1));
+  store.markLiveSessions({ sessionList: list });
+  assert.equal(calls, 0);
+});
+
 void test("useStore returns the selected part of the given store's state", () => {
   const store = makeStore();
   const View = () =>

@@ -13,11 +13,11 @@
 /** @typedef {import("@anthropic-ai/claude-agent-sdk").SDKUserMessage} SDKUserMessage */
 
 /** A board mutation as the board ops take it (features/tasks/tasks-store.js applyTaskOp).
- * @typedef {{ op: string, title?: string, owner?: string, note?: string, status?: string, id?: string, _by?: string, answer?: string, typed?: boolean, issue?: string | number, to?: string, waitsFor?: string | number, confirmed?: boolean, slice?: number, red?: boolean, tag?: unknown, tasks?: Array<{ title?: string, owner?: string, note?: string }> }} TaskOp */
+ * @typedef {{ op: string, title?: string, owner?: string, note?: string, status?: string, id?: string, _by?: string, persistent?: boolean, answer?: string, typed?: boolean, issue?: string | number, to?: string, waitsFor?: string | number, confirmed?: boolean, slice?: number, red?: boolean, tag?: unknown, tasks?: Array<{ title?: string, owner?: string, note?: string }> }} TaskOp */
 /** A board read that tells unreadable apart from empty (features/tasks/tasks-store.js readTasksChecked).
  * @typedef {{ ok: true, tasks: Task[] } | { ok: false }} BoardRead */
 /** Who asked for a board mutation: `by: "owner"` only from the browser board handler; `session`:
- * the key of the live session that caused it (#156).
+ * the SDK id of the live session that caused it (#156; the id since #327).
  * @typedef {{ by?: "owner", session?: string }} OpOrigin */
 
 /**
@@ -27,11 +27,14 @@
  * @property {(op: TaskOp, now: string, origin?: OpOrigin) => Task[]} applyOp
  * @property {(op: TaskOp, now: string, origin?: OpOrigin) => { list: Task[], error?: string, info?: string, accept?: { issue: string, card: string, head: string, counts: import("../../lib/merge-decision.js").ReviewCounts, why?: string }, removal?: { outcome: "removed" | "kept" | "stale", card?: string }, weekly?: string }} applyTaskOp `removal`: what the owner's answer on a removal card did (#296); `weekly`: the weekly card whose ticked findings are to be filed (#326)
  * @property {(card: string, broadcast: (obj: { type: "tasks", tasks: Task[] }) => void) => Promise<void>} fileWeekly file the ticked findings of weekly card `card` (#326), the board sent with `broadcast` after each change
- * @property {() => Task[] | null} pruneDoneTasks
- * @property {(title: string, note: string | undefined, now: string) => { list: Task[], id: string }} addBackgroundTask
+ * @property {(session?: string) => Task[] | null} pruneDoneTasks with `session` (#327): only the done tasks in its reach
+ * @property {(title: string, note: string | undefined, now: string, session?: string) => { list: Task[], id: string }} addBackgroundTask
  * @property {(title: string) => Task | undefined} findOpenQuestion
  * @property {(agent: string | undefined, agentId?: string) => Task[] | null} closeOpenByAgent with `agentId` (a helper's SDK task_id, #270): its tasks by that id only; null = none closed, nothing written
- * @property {(running: Set<string>, anyBackgroundLive?: boolean) => Task[] | null} closeStragglerTasks
+ * @property {(running: Set<string>, anyBackgroundLive?: boolean, session?: string) => Task[] | null} closeStragglerTasks
+ * @property {(from: string, to: string) => Task[] | null} moveSession a resumed chat's new SDK id (#327): its board marks move to it; null = none
+ * @property {(known: (id: string) => boolean) => Task[] | null} forgetUnknownSessions the server start (#327): marks of a session with no chat become shared
+ * @property {(id: string) => Task[] | null} dropChat a deleted chat (#327): its tasks and goal go, the rest of it becomes shared
  * @property {(projectDir: string) => { since: string, by: string } | null} readPause
  * @property {(projectDir: string) => boolean} isPaused
  * @property {(what: string, since: string) => string} pauseRefusal
@@ -58,8 +61,9 @@
  * @property {(entry: Promotion, projectDir: string, opts?: { force?: boolean }) => { ok: boolean, msg: string, items: Promotion[], pr?: string }} runApproved
  */
 
-/** A live session as Pulse delivers to it (features/pulse/pulse-control.js registerSession).
- * @typedef {{ push: (m: SDKUserMessage) => void, send: (o: OutMsg) => void, isBusy: () => boolean }} PulseTarget */
+/** A live session as Pulse delivers to it (features/pulse/pulse-control.js registerSession); `sid`
+ * its SDK id, so news on an issue it holds goes to it (#327).
+ * @typedef {{ push: (m: SDKUserMessage) => void, send: (o: OutMsg) => void, isBusy: () => boolean, sid?: () => string | null | undefined }} PulseTarget */
 
 /**
  * @typedef {object} PulseFeature

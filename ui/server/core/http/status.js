@@ -30,8 +30,9 @@ export { statusName } from "./project-state.js";
 /** One session's own entry: `id` is its SDK session id (null until known), `state` decided for it
  * alone by the merged rules, `activity` absent when it has none, `waiting` the text of its newest
  * card (absent without one), `issues` the open flows the session holds (#271, heldIssues; absent
- * when it holds none, and from an older server).
- * @typedef {{ key: string, id: string | null, state: StatusState, lastLine: string, activity?: string, waiting?: string, issues?: (number | string)[] }} SessionEntry */
+ * when it holds none, and from an older server), `card` true when `waiting` is a card in its chat (a
+ * permission or a form, #327: another session's page shows a line with an Open link; absent else).
+ * @typedef {{ key: string, id: string | null, state: StatusState, lastLine: string, activity?: string, waiting?: string, card?: true, issues?: (number | string)[] }} SessionEntry */
 /** `since` (ISO time of the stuck session's last message) is present only when state is "stuck".
  * `activity` (the most recently active session's tool in use or last text line, stream.js
  * activityLine) is absent when that session has none. `waitingKey` (present only when state is
@@ -218,10 +219,10 @@ function boardPick(sessions, tasks, recent) {
  * @param {StatusSession} s @param {number} now @param {Task[]} tasks @returns {SessionEntry} */
 function sessionEntry(s, now, tasks) {
   const card = newestCard(s);
-  const asked = askedCard(s.key, tasks);
+  const asked = askedCard(s.id, tasks);
   const waiting = card ? pendingText(card.msg) : (asked?.title ?? "");
   const state = stateOf(!!card || !!asked || !!textWaitLine(s), isStuck(s, now), isWorking(s));
-  const issues = heldIssues(s.key, tasks);
+  const issues = s.id ? heldIssues(s.id, tasks) : [];
   return {
     key: s.key,
     id: s.id ?? null,
@@ -229,11 +230,12 @@ function sessionEntry(s, now, tasks) {
     lastLine: s.lastLine,
     ...(s.activity ? { activity: s.activity } : {}),
     ...(waiting ? { waiting } : {}),
+    ...(card ? { card: /** @type {const} */ (true) } : {}),
     ...(issues.length ? { issues } : {}),
   };
 }
 
-/** The open (not Done) flows on the board the session `key` holds (#271, FlowState.session), in
+/** The open (not Done) flows on the board the session with SDK id `key` holds (#271, #327), in
  * board order, each as issueField gives it: a number, or a repo key's text (`"x#12"`).
  * @param {string} key @param {Task[]} tasks @returns {(number | string)[]} */
 const heldIssues = (key, tasks) =>
@@ -297,9 +299,9 @@ function openQuestion(sessions, tasks) {
   const questions = alertsOf(tasks).filter((a) => a.kind === "question");
   const askedBy = new Map(tasks.map((t) => [`q:${t.id}`, t.askedBy]));
   const asker = mostRecent(
-    sessions.filter((s) => questions.some((a) => askedBy.get(a.key) === s.key)),
+    sessions.filter((s) => s.id && questions.some((a) => askedBy.get(a.key) === s.id)),
   );
-  const asked = asker && questions.find((a) => askedBy.get(a.key) === asker.key);
+  const asked = asker && questions.find((a) => askedBy.get(a.key) === asker.id);
   if (asker && asked) return { question: asked, asker };
   return { question: questions[0] };
 }

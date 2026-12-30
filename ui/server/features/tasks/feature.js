@@ -10,6 +10,7 @@ import {
   closeOpenByAgent,
   closeStragglerTasks,
 } from "./tasks-store.js";
+import { moveSession, forgetUnknownSessions, dropChat } from "./tasks-store.chats.js";
 import { readPause, isPaused, pauseRefusal } from "./pause.js";
 import { readNote, continueTurn, readContinueTurns } from "./continue-note.js";
 import { markNotesSeen, releaseNotes } from "./release-notes.js";
@@ -32,6 +33,9 @@ export const tasksFeature = {
   findOpenQuestion,
   closeOpenByAgent,
   closeStragglerTasks,
+  moveSession,
+  forgetUnknownSessions,
+  dropChat,
   readPause,
   isPaused,
   pauseRefusal,

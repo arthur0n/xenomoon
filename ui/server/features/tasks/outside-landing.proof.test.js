@@ -24,6 +24,10 @@ function session(busy = false) {
   return { busy: { value: busy }, done: false, inbox: { push: (/** @type {unknown} */ m) => got.push(m), closed: false }, got }; // prettier-ignore
 }
 
+/** A fake session the board names `id`, its SDK id (#327); its page key differs from it.
+ * @param {boolean} busy @param {string} id */
+const named = (busy, id) => ({ ...session(busy), key: `key-${id}`, id });
+
 /** @param {ReturnType<typeof session>[]} live */
 function delivery(live) {
   const clock = { now: 0 };
@@ -57,8 +61,8 @@ test("a due Proof is sent once to an idle session, naming repo, ref and sha", ()
 });
 
 test("#271: the holder of the first due issue is busy: that issue waits, the next one goes to an idle session", () => {
-  const a = { ...session(true), key: "A" };
-  const b = { ...session(), key: "B" };
+  const a = named(true, "A");
+  const b = named(false, "B");
   const d = delivery([a, b]);
   const other = { ...due({ issue: "8" }), id: "t2" };
   d.deliver([due({ session: "A" }), other]);
@@ -72,8 +76,8 @@ test("#271: another session became the holder after the snapshot: the start is r
   /** @param {string | undefined} holder the issue's holder on the current board @param {string} first */
   const run = (holder, first) => {
     const current = due(holder ? { session: holder } : {});
-    const a = { ...session(), key: "A" };
-    const b = { ...session(), key: "B" };
+    const a = named(false, "A");
+    const b = named(false, "B");
     const live = first === "A" ? [a, b] : [b, a];
     const deliver = makeProofDelivery({
       sessions: () => live,
@@ -245,7 +249,7 @@ function hubDelivery(board, live, o = {}) {
     sessions: () => live,
     startSession: () => {
       started++;
-      const s = { ...session(), key: `new${started}` };
+      const s = named(false, `new${started}`);
       live.push(s);
       return s;
     },
@@ -343,8 +347,8 @@ test("the proof's start texts allow only the go-live card of proof.md as a quest
 
 test("hub-built: while the run's session still works there is no second start; once it is gone another session gets it", async () => {
   const board = [hubTask({ at: "proof", proofRun: { tries: 1, at: new Date(0).toISOString(), session: "s1" } })]; // prettier-ignore
-  const holder = { ...session(true), key: "s1" };
-  const other = { ...session(), key: "s2" };
+  const holder = named(true, "s1");
+  const other = named(false, "s2");
   const live = [holder, other];
   const d = hubDelivery(board, live);
   await d.deliver(board);
@@ -360,7 +364,7 @@ test("hub-built: while the run's session still works there is no second start; o
 
 test("hub-built: a restart keeps the tries; after 3 starts nothing starts it again and one notice is raised", async () => {
   const board = [hubTask({ proofRun: { tries: 2, at: new Date(0).toISOString(), session: "gone" } })]; // prettier-ignore
-  const s = { ...session(), key: "s1" };
+  const s = named(false, "s1");
   const d = hubDelivery(board, [s]); // a new delivery: the hub restarted, the board kept the run
   await d.deliver(board);
   d.clock.now = PROOF_QUIET_MS;

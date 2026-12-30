@@ -4,7 +4,7 @@
 // `tasks` message (broadcastBoard), as for any board change with no session behind it.
 import { features } from "./feature-port.js";
 import { broadcastBoard } from "./connection.js";
-import { findByKey } from "./registry.js";
+import { isLiveId } from "./registry.js";
 
 /** @typedef {(session: string | undefined) => boolean} TurnOver */
 
@@ -17,18 +17,20 @@ export function restoreOtherAndShow(over, show = broadcastBoard) {
   return cards;
 }
 
-/** Whose words count as dealt with when session `key` ends a turn or ends: its own, and those of a
- * session that is no longer live (or none was named), which no one else would ever restore (#288).
+/** Whose words count as dealt with when session `key` (its SDK id, #327) ends a turn or ends: its
+ * own, and those of a session that is no longer live (or none was named), which no one else would
+ * ever restore (#288).
  * @param {string} key @param {(key: string) => boolean} [isLive] @returns {TurnOver} */
 export const overFor =
-  (key, isLive = (k) => findByKey(k) !== undefined) =>
+  (key, isLive = isLiveId) =>
   (s) =>
     s === key || s == null || !isLive(s);
 
-/** The session end of `key` (session.js runSession's `finally`). Never throws. @param {string} key */
+/** The session end of `key` (session.js runSession's `finally`: its SDK id, none when the SDK never
+ * named it). Never throws. @param {string | null} key */
 export function restoreOtherAtEnd(key) {
   try {
-    restoreOtherAndShow(overFor(key));
+    restoreOtherAndShow(key ? overFor(key) : (s) => s == null || !isLiveId(s));
   } catch {
     // nothing opened; the next turn end or server start tries again
   }

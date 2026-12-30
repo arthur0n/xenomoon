@@ -8,6 +8,15 @@ import { rowView } from "./tasks-view.js";
 
 /** @typedef {import("../../../../lib/types.js").Task} Task */
 
+/** The pin's tip on a task or to-do (#327), or "" on a row that takes no pin: a goal, a question, a
+ * flow, a row waiting for the next issue. @param {Task} t @returns {string} */
+const pinOf = (t) =>
+  t.kind || t.nextIssue
+    ? ""
+    : t.persistent
+      ? "persistent: every session sees it; click to give it back to its session"
+      : "make persistent: every session sees it";
+
 /**
  * @param {{
  *   task: Task,
@@ -86,6 +95,20 @@ export default function TaskRow({
         )}
         {after}
       </div>
+      {pinOf(task) && (
+        // The owner's pin (#327): a persistent task is in every session's list; a second click
+        // gives it back to its session.
+        <button
+          className={task.persistent ? "task-pin pinned" : "task-pin"}
+          title={pinOf(task)}
+          aria-pressed={task.persistent === true}
+          onClick={() => {
+            send({ type: "task_update", op: "update", id: task.id, persistent: !task.persistent });
+          }}
+        >
+          {task.persistent ? "◆" : "◇"}
+        </button>
+      )}
       <button
         className="task-remove"
         title="remove task"

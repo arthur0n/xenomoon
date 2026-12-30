@@ -9,6 +9,7 @@ import { landingPoint, stopRoute } from "../../lib/stop-points.js";
 import { readWaysOfWorking } from "../../lib/ways-of-working.js";
 import { loadWorkspace, ownerBoardDir } from "../../lib/workspace.js";
 import { PROJECT_DIR } from "../core/config.js";
+import { sessionNow } from "../core/session-ref.js";
 import { SELF_RETRY, SELF_TRIES, blockedKey, faultLine, nextTries, sameRefusal } from "../features/tasks/flow-blocked.js"; // prettier-ignore
 import { issueLabel } from "../../lib/issue-ref.js";
 import { resolveToolIssue } from "./issue-ctx.js";
@@ -151,9 +152,11 @@ export function withProofStart(res, op, key, now, record = recordProofStart) {
 }
 
 /** The real dependencies, with `deps` over them. @param {Send} send @param {PublishDeps} deps
- * @param {string} [key] the session's key (#156): the origin of the flow moves */
-function withDefaults(send, deps, key) {
+ * @param {import("../core/session-ref.js").SessionRef} [ref] the session's SDK id or its reader
+ *   (#156, #327): the origin of the flow moves */
+function withDefaults(send, deps, ref) {
   const now = deps.now ?? (() => new Date().toISOString());
+  const key = () => sessionNow(ref); // read at each call: a new session gets its id later
   return {
     projectDir: deps.projectDir ?? PROJECT_DIR,
     readPause: deps.readPause ?? readPause,
@@ -166,7 +169,7 @@ function withDefaults(send, deps, key) {
     flow:
       deps.flow ??
       ((/** @type {{ op: "flow", issue: string, to: string }} */ op) =>
-        withProofStart(applyTaskOp({ ...op, _by: "publish" }, now(), { session: key }, deps.publishDeps), op, key, now())), // prettier-ignore
+        withProofStart(applyTaskOp({ ...op, _by: "publish" }, now(), { session: key() }, deps.publishDeps), op, key(), now())), // prettier-ignore
     writeBlocked: deps.writeBlocked ?? writeBlocked,
     writeReview: deps.writeReview ?? writeReview,
     readFacts:
@@ -199,7 +202,7 @@ function preflight(raw, d) {
   const state = open && (open.flow ?? fromLegacyTitle(open.title));
   if (!state) return `publish refused: ${issueLabel(issue)} has no open flow task. ${NOTHING_RUN}`;
   // Another live session's issue: nothing runs (#271).
-  const held = heldRefusalFor(board, issue, d.session, "publish");
+  const held = heldRefusalFor(board, issue, d.session(), "publish");
   if (held) return `${held} ${NOTHING_RUN}`;
   if (state.at !== "publish")
     return `publish refused: ${issueLabel(issue)} is at ${DISPLAY_NAMES[state.at] ?? state.at}, not at Publish. ${NOTHING_RUN}`; // prettier-ignore
@@ -556,7 +559,7 @@ async function runTree(d, o, tree, parts, ways, prior) {
 }
 
 /** Build the publish tool (registered by ui-server.js). @param {Send} send @param {PublishDeps} [deps]
- * @param {string} [key] the session's LiveSession.key (#156) */
+ * @param {import("../core/session-ref.js").SessionRef} [key] the session's SDK id or its reader (#156, #327) */
 export function makePublishTool(send, deps = {}, key) {
   const d = withDefaults(send, deps, key);
   return tool(

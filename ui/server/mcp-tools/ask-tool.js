@@ -11,10 +11,13 @@ import { z } from "zod";
 import { addQuestion, normalizeQ, readTasks } from "../features/tasks/tasks-store.js";
 import { keptOwnWords } from "../features/tasks/tasks-store.setup.js";
 import { isWaitCard } from "../features/tasks/tasks-store.wait.js";
-import { refuseQuestion } from "./question-gate.js";
+import { named, refuseQuestion } from "./question-gate.js";
+import { inReachOf } from "../features/tasks/tasks-store.reach.js";
+import { sessionOfTask } from "../../lib/task-reach.js";
 import { ownerText } from "../../lib/db-ask.js";
 import { questionIssue } from "../features/tasks/flow-task.js";
 import { PROJECT_DIR } from "../core/config.js";
+import { sessionNow } from "../core/session-ref.js";
 import { projectConfig } from "../cli/issuekit-lib.js";
 import { homeOfKey, resolveGithubContext } from "../../lib/github-context.js";
 import {
@@ -359,8 +362,9 @@ const KIND_FIELD = z
 /**
  * @param {(obj: import("../../lib/types.js").OutMsg) => void} send
  * @param {import("../core/connection.js").LiveSession["log"]} log
- * @param {string} [key] the session's key (LiveSession.key): a question filed here remembers it as
- *   `askedBy`, so its answer goes back to this session (#156)
+ * @param {import("../core/session-ref.js").SessionRef} [key] the session's SDK id or its reader
+ *   (#327): a question filed here remembers it as `askedBy`, so its answer goes back to this
+ *   session (#156)
  */
 export function makeAskTool(send, log, key) {
   return tool(
@@ -440,10 +444,11 @@ export function makeAskTool(send, log, key) {
       _by: z.string().optional().describe("internal — server-set; ignore"),
     },
     async (input) => {
+      const id = sessionNow(key); // the asking session, read at each call (#327)
       // Around chatBusy and the question gate: it opens at any step, beside any card (#296).
-      if (input.kind === "remove-issues") return askRemoval(send, input, key);
-      if (input.kind) return askPreset(send, log, { ...input, kind: input.kind }, key);
-      return askFree(send, log, input, key);
+      if (input.kind === "remove-issues") return askRemoval(send, input, id);
+      if (input.kind) return askPreset(send, log, { ...input, kind: input.kind }, id);
+      return askFree(send, log, input, id);
     },
     // The owner-facing question tools must always be loaded: tool search never defers this schema.
     { alwaysLoad: true },
@@ -472,9 +477,10 @@ async function askFree(send, log, input, key) {
     question: input.question,
     text: ownerText(input),
     log,
+    session: key,
   });
   if (refused) return refused;
-  const card = freeQuestionCard(input, readTasks());
+  const card = freeQuestionCard(input, named(input.issue) ? readTasks() : inReachOf(readTasks(), key)); // prettier-ignore
   const { list, refusal } = addQuestion({
     question: card.title,
     options: input.options,
@@ -526,7 +532,7 @@ const FILED = {
 async function askPreset(send, log, input, key) {
   const built = buildPreset(input);
   if ("isError" in built) return built;
-  const busy = chatBusy(input.kind, readTasks());
+  const busy = chatBusy(input.kind, readTasks(), key);
   if (busy) return busy;
   const agent = input._by ?? "background";
   const refused = await refuseQuestion({
@@ -536,6 +542,7 @@ async function askPreset(send, log, input, key) {
     question: built.text,
     log,
     preset: built.preset.preset,
+    session: key,
   });
   if (refused) return refused;
   const options = built.options.map(({ label, meaning }) => ({ label, meaning }));
@@ -574,14 +581,23 @@ export const inChat = (preset, list) => preset !== "how-far" || openFlowCount(li
 
 /** One chat card at a time (#151): a question that would show in the chat is refused while an
  * open, unanswered preset question of another kind shows there. The same kind shows its own
- * record again; board-only questions never block and are never blocked.
- * @param {QuestionPreset} kind @param {Task[]} list @returns {ErrorResult | null} */
-function chatBusy(kind, list) {
+ * record again; board-only questions never block and are never blocked. Only a card of this
+ * session `me`, or one of no known session, blocks; a setup card blocks a setup question of every
+ * session: the setup questions are one per project (#327).
+ * @param {QuestionPreset} kind @param {Task[]} list @param {string} [me]
+ * @returns {ErrorResult | null} */
+function chatBusy(kind, list, me) {
   if (!inChat(kind, list)) return null;
+  /** @param {Task} t */
+  const mine = (t) => {
+    const owner = sessionOfTask(t);
+    return !me || !owner || owner === me || (isSetupPreset(kind) && isSetupPreset(t.preset));
+  };
   // An open wait card (#112 R11d) counts as an open chat card, by the store's one rule. A removal
   // card (#296, it carries `removal`) is the owner's own order: it never blocks, as it is never blocked.
   const open = list.find(
     (t) =>
+      mine(t) &&
       t.status !== "done" &&
       !t.answer &&
       !t.removal &&

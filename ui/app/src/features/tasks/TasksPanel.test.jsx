@@ -1,12 +1,14 @@
-// The board's "other session" mark (#271): the live keys the status stream put in the store, minus
-// this page's session key, are the other sessions; their goal shows unpinned and marked, the own,
-// the shared and a gone session's goal pinned first and unmarked.
+// The board of this page's session (#327): the live sessions the status stream put in the store,
+// minus this page's, are the other sessions; their tasks, goal and held issue are not shown, their
+// cards and to-dos are, with a line for a session that waits on a form; the owner's pin.
 import { cleanup, mount } from "../../core/test-dom.js";
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
+import { act } from "react";
 import { appStore } from "../../core/store.js";
 import { initialState } from "../../core/state.js";
-import TasksPanel from "./TasksPanel.jsx";
+import { PartGuard } from "../../components/PartGuard.jsx";
+import TasksPanel, { WaitingSessions } from "./TasksPanel.jsx";
 
 afterEach(() => {
   cleanup();
@@ -37,21 +39,96 @@ const rows = (c) =>
     r.querySelector(".owner-label")?.textContent,
   ]);
 
-test("another live session's goal is unpinned and marked; the own, shared and gone goals pinned", () => {
+/** Session A's page (key k1) with session B (key k2) open; B waits on a form when `form`.
+ * @param {Task[]} tasks @param {string} [form] */
+function pageOfA(tasks, form) {
   appStore.update((s) => ({
     ...s,
-    session: { ...s.session, key: "k1" },
+    session: { ...s.session, key: "k1", id: "A" },
     liveKeys: ["k1", "k2"],
-    tasks: [TODO, goal("theirs", "k2"), goal("mine", "k1"), goal("shared"), goal("gone", "k9")],
+    liveRows: [
+      { key: "k1", id: "A" },
+      { key: "k2", id: "B", ...(form ? { waiting: form } : {}) },
+    ],
+    tasks,
   }));
+}
+
+test("#327 A's page with B open: B's task, goal and issue hidden; B's card, to-do and waiting form shown, with Open", () => {
+  /** @type {Task} */
+  const flowB = { ...TODO, id: "fb", title: "#7 · Build", kind: "flow", status: "in_progress", flow: /** @type {Task["flow"]} */ (/** @type {unknown} */ ({ issue: "7", at: "build", session: "B" })) }; // prettier-ignore
+  pageOfA(
+    [
+      { ...TODO, id: "ta", title: "task of A", session: "A" },
+      { ...TODO, id: "tb", title: "task of B", session: "B" },
+      goal("goal of A", "A"),
+      goal("goal of B", "B"),
+      goal("shared"),
+      flowB,
+      { ...TODO, id: "cb", title: "card of B", owner: "user", kind: "question", askedBy: "B" },
+      { ...TODO, id: "db", title: "to-do of B", owner: "user", session: "B" },
+      { ...TODO, id: "pb", title: "pinned of B", session: "B", persistent: true },
+    ],
+    "Allow Bash: npm test?",
+  );
   const { container } = mount(<TasksPanel send={() => undefined} />);
-  assert.deepEqual(rows(container), [
-    ["mine", "Objective"],
-    ["shared", "Objective"],
-    ["gone", "Objective"],
-    ["todo", "Agent"],
-    ["theirs", "Objective · other session"],
+  assert.deepEqual(
+    rows(container).map((r) => r[0]),
+    ["goal of A", "shared", "task of A", "card of B", "to-do of B", "pinned of B"],
+  );
+  const line = container.querySelector(".tasks-waiting-row");
+  assert.match(line?.textContent ?? "", /Another session waits: Allow Bash: npm test\?/);
+  assert.equal(line?.querySelector("a")?.getAttribute("href"), "?session=k2");
+});
+
+test("#327 the pin: a task row sends persistent true, a pinned one false; a goal has no pin", () => {
+  /** @type {object[]} */
+  const sent = [];
+  pageOfA([{ ...TODO, id: "ta", session: "A" }, { ...TODO, id: "pa", persistent: true }, goal("g", "A")]); // prettier-ignore
+  const { container } = mount(<TasksPanel send={(m) => void sent.push(m)} />);
+  const pins = [...container.querySelectorAll(".task-pin")];
+  assert.equal(pins.length, 2);
+  for (const p of pins) /** @type {HTMLButtonElement} */ (p).click();
+  assert.deepEqual(sent, [
+    { type: "task_update", op: "update", id: "ta", persistent: true },
+    { type: "task_update", op: "update", id: "pa", persistent: false },
   ]);
+});
+
+test("#327 a refused answer (the pause) gives the card's controls back, so the owner can answer again", () => {
+  /** @type {object[]} */
+  const sent = [];
+  pageOfA([{ ...TODO, id: "q", title: "Which?", owner: "user", kind: "question", askedBy: "A", options: [{ label: "Red", meaning: "Picks Red." }] }]); // prettier-ignore
+  const { container } = mount(<TasksPanel send={(m) => void sent.push(m)} />);
+  const button = () => /** @type {HTMLButtonElement} */ (container.querySelector(".task-answer-options .btn")); // prettier-ignore
+  const click = () => {
+    act(() => {
+      button().click();
+    });
+  };
+  click();
+  assert.equal(button().disabled, true);
+  act(() => {
+    appStore.update((s) => ({ ...s, taskRefusals: { q: 1 } }));
+  });
+  assert.equal(button().disabled, false);
+  click();
+  assert.equal(sent.length, 2);
+});
+
+test("#327 a crash of the waiting lines shows in their PartGuard only", () => {
+  const original = console.error;
+  console.error = () => {};
+  try {
+    const { container } = mount(
+      <PartGuard part="waiting sessions">
+        <WaitingSessions rows={/** @type {never} */ (null)} />
+      </PartGuard>,
+    );
+    assert.match(container.textContent, /stopped working/);
+  } finally {
+    console.error = original;
+  }
 });
 
 test("before the stream's first message every goal is pinned and unmarked", () => {

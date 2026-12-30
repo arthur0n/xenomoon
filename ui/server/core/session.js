@@ -31,7 +31,8 @@ import {
 } from "./connection.js";
 import { trackMessage, settleAllBackground } from "./session-stream-tracker.js";
 import { makeCallerQueue, makeCanUseTool } from "./session-permissions.js";
-import { handleClientMessage } from "./session-client-messages.js";
+import { handleClientMessage, setReopenChat } from "./session-client-messages.js";
+import { chatKnown } from "./chat-known.js";
 import { resolveSessionPlugins, resolveSessionRoots } from "./session-plugins.js";
 import { browserExtraArgs } from "./session-browser.js";
 import { buildSessionEnv } from "./session-env.js";
@@ -128,10 +129,10 @@ const turnEndHook = (ls, inbox, running) =>
     paused: () => features().tasks.isPaused(PROJECT_DIR), // quiet under the pause (#159)
     send: ls.send,
     textWait: ls.textWait,
-    // The proof run (#241): this session's key, and whether the run's session still works.
-    key: ls.key,
+    // The proof run (#241): this session's SDK id (#327), and whether the run's session still works.
+    key: () => ls.id,
     works: (k) => {
-      const s = findByKey(k);
+      const s = getLive(k);
       return !!s && !s.done && s.busy.value;
     },
   });
@@ -149,13 +150,14 @@ const closingTurn =
 /** The session's own MCP tools (ui-server.js), moved out of runSession (its line cap): its inbox
  * push, its log and its key, so a board question remembers which session asked (#156); the
  * autonomous tool's "complete"/"pause" disarm every session's check loop (autonomous-holder.js).
- * @param {LiveSession} ls @param {Omit<Parameters<typeof buildUiServer>[0], "hermesPush" | "log" | "key" | "disarm">} deps */
+ * @param {LiveSession} ls @param {Omit<Parameters<typeof buildUiServer>[0], "hermesPush" | "log" | "key" | "session" | "disarm">} deps */
 const uiTools = (ls, deps) =>
   buildUiServer({
     ...deps,
     hermesPush: ls.inbox.push,
     log: ls.log,
     key: ls.key,
+    session: () => ls.id, // the board names a session by its SDK id (#327)
     disarm: () => {
       dropLoops(ls.session.autonomousLoop);
     },
@@ -193,7 +195,7 @@ function runSession({
   session.autonomousLoop = checkLoop;
   // Pulse is a PROCESS singleton (one timer for all connections), so a session only registers
   // itself as a possible delivery target — see features/pulse/pulse-control.js for why.
-  session.pulseId = pulse.registerSession({ push: inbox.push, send, isBusy: () => busy.value });
+  session.pulseId = pulse.registerSession({ push: inbox.push, send, isBusy: () => busy.value, sid: () => ls.id }); // prettier-ignore
   // The files the owner's order opened for this chat close also when the session ends or errors,
   // and a resumed session starts with none open (#334); a refused resume takes the error path.
   void guardedChat(PROJECT_DIR, resumeId, () => ls.id, {
@@ -300,7 +302,7 @@ function runSession({
       await runWithRetry({
         makeQuery,
         trackMessage,
-        trackDeps: { agentByTool, bgSpawns, bgBoard, runningByTask, send },
+        trackDeps: { agentByTool, bgSpawns, bgBoard, runningByTask, send, session: () => ls.id },
         send,
         abort,
         busy,
@@ -327,7 +329,7 @@ function runSession({
       // error). Tear down — drops it from the registry so a reconnect disk-resumes, not re-attaches
       // to a dead session. Idempotent: a disconnect-driven teardown already ran the grace timer.
       teardown(ls);
-      restoreOtherAtEnd(ls.key);
+      restoreOtherAtEnd(ls.id);
     },
   });
 }
@@ -440,6 +442,9 @@ export function handleConnection(ws, req, run = runSession) {
   }
   startSession({ resumeId, key, ws, tab }, run);
 }
+
+// An answer to a closed chat's card starts that chat again in the background (#327).
+setReopenChat((id) => (chatKnown(id) ? startSession({ resumeId: id }) : undefined), chatKnown);
 
 /** Build and run one session (#168): the one place a session is built. With a socket (a browser
  * connect) the page gets `hello` and its key, the socket is bound and its tab holds the session.

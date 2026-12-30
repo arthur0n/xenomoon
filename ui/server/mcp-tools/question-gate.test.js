@@ -108,6 +108,24 @@ test("#216: two open issues, no issue named: the main session's question passes;
   }
 });
 
+test("#327: a question of session A that names no issue counts only A's issues and the free ones, not open B's", async () => {
+  const { registerLive, dropLive } = await import("../core/registry.js");
+  registerLive("B", /** @type {never} */ ({ key: "key-B", id: "B" }));
+  try {
+    const held = flow("84", "build");
+    held.flow = { ...held.flow, issue: "84", at: "build", triage: 0, fix: 0, session: "B" };
+    const board = () => [held, flow("85", "design")];
+    const { gate, issues } = fakeGate({ ok: true });
+    const { q } = ask({ agent: "background", session: "A" });
+    assert.equal(await refuseQuestion(q, { readTasks: board, commentsGate: gate }), undefined);
+    assert.deepEqual(issues, ["85"], "judged as the one issue A may work on");
+    const named = ask({ agent: "background", session: "A", issue: 84 });
+    assert.match(textOf(await refuseQuestion(named.q, { readTasks: board, commentsGate: gate })), /#84 is at/); // prettier-ignore
+  } finally {
+    dropLive("B");
+  }
+});
+
 test("a named issue at an owner stop with every comment judged: allowed", async () => {
   const { q, logged } = ask({ issue: "165" });
   const { gate, issues } = fakeGate({ ok: true });

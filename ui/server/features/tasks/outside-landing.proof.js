@@ -14,8 +14,9 @@ import { HELD_START, PROOF_QUIET_MS, PROOF_TRIES, hubProofDue, proofStartText, p
 /** @typedef {import("../../../lib/types.js").FlowState} FlowState */
 /** @typedef {import("../../../lib/types.js").ProofRun} ProofRun */
 /** @typedef {import("@anthropic-ai/claude-agent-sdk").SDKUserMessage} SDKUserMessage */
-/** A session as the delivery sees it (a LiveSession fits); `key`: its LiveSession.key (#241).
- * @typedef {{ busy: { value: boolean }, done: boolean, key?: string, inbox: { push: (m: SDKUserMessage) => void, readonly closed?: boolean } }} ProofTarget */
+/** A session as the delivery sees it (a LiveSession fits); `id`: its SDK id, the name the board
+ * gives a session (#241, #327; null until the SDK names it).
+ * @typedef {{ busy: { value: boolean }, done: boolean, id?: string | null, inbox: { push: (m: SDKUserMessage) => void, readonly closed?: boolean } }} ProofTarget */
 
 /** How long a sent Proof turn waits before it is sent again (the flow still at Proof). */
 export const PROOF_RETRY_MS = 30 * 60_000;
@@ -97,7 +98,7 @@ export function makeProofDelivery(deps) {
    * @param {Task} t @param {ProofTarget[]} live */
   const mayStart = (t, live) => {
     const flow = /** @type {FlowState} */ (t.flow);
-    const works = (/** @type {string} */ key) => live.some((s) => s.key === key && s.busy.value);
+    const works = (/** @type {string} */ id) => live.some((s) => s.id === id && s.busy.value);
     if (proofStartable(t, works) !== false) return true;
     if (triesOf(flow.proofRun) >= PROOF_TRIES && !flow.proofRun?.notice) {
       const text = stoppedNotice(flow.issue);
@@ -114,17 +115,17 @@ export function makeProofDelivery(deps) {
     const flow = /** @type {FlowState} */ (t.flow);
     const live = deps.sessions().filter((s) => !s.done && !s.inbox.closed);
     // Another live session's issue never goes to this one (#271): only its holder may get it.
-    const isLive = (/** @type {string} */ k) => live.some((s) => s.key === k);
-    const mine = (/** @type {ProofTarget} */ s) => !heldByOther([t], flow.issue, s.key, isLive);
+    const isLive = (/** @type {string} */ k) => live.some((s) => s.id === k);
+    const mine = (/** @type {ProofTarget} */ s) => !heldByOther([t], flow.issue, s.id ?? undefined, isLive); // prettier-ignore
     const idle = live.filter((s) => !s.busy.value && !used.has(s));
     const free = idle.filter(mine);
-    const own = free.find((s) => s.key && s.key === flow.proofRun?.session);
+    const own = free.find((s) => s.id && s.id === flow.proofRun?.session);
     const target = own ?? free[0] ?? (live.length ? null : deps.startSession());
     if (!target) return idle.length ? "skip" : "end";
     // The start checked and counted on the current board first (#241); a refused one sends nothing.
-    const works = (/** @type {string} */ key) => live.some((s) => s.key === key && s.busy.value);
+    const works = (/** @type {string} */ id) => live.some((s) => s.id === id && s.busy.value);
     // Another live session may hold the issue by now (#271): refused there, the issue is skipped.
-    const w = recordStart(flow.issue, target.key, iso(), works, isLive);
+    const w = recordStart(flow.issue, target.id ?? undefined, iso(), works, isLive);
     if ("error" in w) {
       log(`${issueLabel(flow.issue)}: proof start not sent: ${w.error}`);
       return w.error.includes(HELD_START) ? "skip" : "sent";

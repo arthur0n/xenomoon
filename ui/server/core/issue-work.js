@@ -4,14 +4,14 @@
 
 import { features } from "./feature-port.js";
 import { heldByOther } from "../../lib/flow-key.js";
-import { findByKey } from "./registry.js";
+import { isLiveId } from "./registry.js";
 
 /** @typedef {import("../../lib/types.js").Task} Task */
-/** The session that asks (#271): an issue another live session holds is not its work.
+/** The session that asks (#271), by its SDK id (#327): an issue another live session holds is not its work.
  * `isLive` defaults to the session registry. @typedef {{ session?: string, isLive?: (key: string) => boolean }} Own */
 
-/** The registry's answer: is the session with this key still there. @param {string} key */
-const registryLive = (key) => findByKey(key) !== undefined;
+/** The registry's answer: is the session with this SDK id still there. */
+const registryLive = isLiveId;
 
 /** An open board question about issue `n`: one that names `n`, or names none (a free question
  * carries no issue, so it may be about `n`). A free question counts only for its asker's issues

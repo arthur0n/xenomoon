@@ -11,8 +11,9 @@ const scratch = realpathSync(testTempDir("xeno-answer-"));
 process.env.GAME_DIR = scratch;
 const { installFeatures } = await import("../start/install-features.js");
 installFeatures();
-const { handleClientMessage } = await import("./session-client-messages.js");
-const { trackSession, untrackSession } = await import("./registry.js");
+const { handleClientMessage, setReopenChat } = await import("./session-client-messages.js");
+const { chatKnown } = await import("./chat-known.js");
+const { trackSession, untrackSession, registerLive, dropLive } = await import("./registry.js");
 const { features } = await import("./feature-port.js");
 
 /** @typedef {import("./connection.js").LiveSession} LiveSession */
@@ -25,7 +26,10 @@ beforeEach(() => {
   mkdirSync(path.join(scratch, ".xenomoon"), { recursive: true });
 });
 afterEach(() => {
-  for (const ls of tracked) untrackSession(ls);
+  for (const ls of tracked) {
+    untrackSession(ls);
+    dropLive(/** @type {string} */ (ls.id));
+  }
   tracked = [];
   rmSync(path.join(scratch, ".xenomoon"), { recursive: true, force: true });
   mock.restoreAll();
@@ -37,18 +41,20 @@ function seed(askedBy) {
   writeFileSync(path.join(scratch, ".xenomoon", "tasks.json"), JSON.stringify([q]));
 }
 
-/** A page's session: its send and inbox doubles; tracked when it is a live session with a key.
+/** A page's session: its send and inbox doubles; tracked when it is a live session. `key` is its
+ * SDK id here too: `askedBy` names a session by its id (#327).
  * @param {string} key @param {{ live?: boolean }} [opts] */
 function makePage(key, { live = true } = {}) {
   const send = mock.fn(/** @type {(m: import("../../lib/types.js").OutMsg) => void} */ (() => {}));
   const inbox = { push: mock.fn() };
-  const ls = /** @type {LiveSession} */ (/** @type {unknown} */ ({ key, send, inbox }));
+  const ls = /** @type {LiveSession} */ (/** @type {unknown} */ ({ key, id: key, send, inbox }));
   if (live) {
     trackSession(ls);
+    registerLive(key, ls);
     tracked.push(ls);
   }
   /** @type {import("./session-client-messages.js").PendingHolder} */
-  const holder = { pending: new Map(), activitySeq: 0 };
+  const holder = { pending: new Map(), activitySeq: 0, id: key };
   const deps = {
     log: mock.fn(),
     send,
@@ -113,6 +119,79 @@ test("C4: the asker is the answering session: one turn and one banner, no duplic
   answerOn(same);
   assert.equal(same.inbox.push.mock.callCount(), 1);
   assert.equal(same.banners().length, 1);
+});
+
+test("C6 (#327): B's page answers closed A's card: A starts again in the background and gets it, B gets no turn", (t) => {
+  const b = makePage("B");
+  const a = makePage("A", { live: false });
+  /** @type {string[]} */
+  const started = [];
+  setReopenChat((id) => {
+    started.push(id);
+    const ls = /** @type {LiveSession} */ (/** @type {unknown} */ ({ key: "k-new", id, send: a.send, inbox: a.inbox })); // prettier-ignore
+    registerLive(id, ls);
+    tracked.push(ls);
+    return ls;
+  });
+  t.after(() => {
+    setReopenChat(() => undefined);
+  });
+  seed("A");
+  answerOn(b);
+  assert.deepEqual(started, ["A"]);
+  assert.equal(a.inbox.push.mock.callCount(), 1);
+  assert.deepEqual(b.inbox.push.mock.calls, []);
+  assert.equal(b.banners().length, 1, "B's page only says so");
+});
+
+test("C6 (#327): paused: an answer for a closed chat starts nothing, is not recorded, and the answering page is told at once", (t) => {
+  const b = makePage("B");
+  makePage("A", { live: false });
+  /** @type {string[]} */
+  const started = [];
+  setReopenChat(
+    (id) => void started.push(id),
+    () => true,
+  );
+  t.after(() => {
+    setReopenChat(() => undefined);
+  });
+  writeFileSync(path.join(scratch, ".xenomoon", "pause.json"), JSON.stringify({ since: "2026-12-30T00:00:00.000Z", by: "owner", sessions: [] })); // prettier-ignore
+  seed("A");
+  answerOn(b);
+  assert.deepEqual(started, []);
+  assert.deepEqual(b.inbox.push.mock.calls, []);
+  const card = features()
+    .tasks.readTasks()
+    .find((x) => x.id === "q1");
+  assert.equal(card?.status, "pending");
+  assert.equal(card?.answer, undefined);
+  const told = b.send.mock.calls.map((c) => c.arguments[0]);
+  assert.ok(told.some((m) => m.type === "task_refused"));
+  assert.ok(
+    told.some((m) => m.type === "status" && /^The project is paused\./.test(String(m.text))),
+  );
+});
+
+test("C6 (#327): a deleted or unknown chat that asked: the answering session gets the turn", (t) => {
+  const b = makePage("B");
+  setReopenChat(() => undefined);
+  t.after(() => {
+    setReopenChat(() => undefined);
+  });
+  seed("gone");
+  answerOn(b);
+  assert.equal(b.inbox.push.mock.callCount(), 1);
+});
+
+test("chatKnown: a chat with its transcript on disk; none for a deleted one, a key-form or a path name", () => {
+  const dir = path.join(scratch, "transcripts");
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(path.join(dir, "chat-a.jsonl"), "");
+  assert.equal(chatKnown("chat-a", dir), true);
+  assert.equal(chatKnown("chat-b", dir), false);
+  assert.equal(chatKnown("../transcripts/chat-a", dir), false, "a name with a path part");
+  assert.equal(chatKnown(undefined, dir), false);
 });
 
 /** A Publish review wait card of #84 (the card no longer shows the kept review, so "Merge as it is"

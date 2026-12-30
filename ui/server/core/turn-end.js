@@ -12,6 +12,7 @@ import { resultText, textWaitDecision } from "./turn-end.text-wait.js";
 import { issueWithWork } from "./issue-work.js";
 import { nextActivity } from "./registry.js";
 import { overFor, restoreOtherAndShow } from "./restore-other.js";
+import { sessionNow } from "./session-ref.js";
 
 /** @typedef {import("../../lib/types.js").Task} Task */
 /** @typedef {import("@anthropic-ai/claude-agent-sdk").SDKMessage} SDKMessage */
@@ -185,9 +186,10 @@ function orElse(read, fallback) {
 
 /** The default restore of session `key` (#288): the waits whose Other words went to it, or to a
  * session no longer live, get their card back and the pages are shown it (restore-other.js); no
- * key, nothing. @param {string | undefined} key */
+ * key, nothing. @param {import("./session-ref.js").SessionRef} key the session's SDK id (#327) */
 const otherRestorer = (key) => () => {
-  if (key) restoreOtherAndShow(overFor(key));
+  const me = sessionNow(key);
+  if (me) restoreOtherAndShow(overFor(me));
 };
 
 /** Run `restore` when the session's work is over: no helper of it runs, and no input arrived during
@@ -214,7 +216,7 @@ function restoreSafely(queued, runningAgents, restore, send) {
  * record: the turn end sets its `line`, a delivered send-back its `sent`; the owner's message
  * resets both (session-client-messages.js). `buildOutside` reads the project's build setting at
  * each turn end (#191; a reader that throws counts as the hub builds). `key` is the session's
- * LiveSession.key, `works` tells whether another session with a key still works, and
+ * SDK id or its reader (#327, session-ref.js), `works` tells whether another session with an id still works, and
  * `recordProofStart` checks and writes a proof start on the issue's run in one write, at delivery,
  * before anything is pushed; a refused start sends nothing (#241).
  * @param {{ readTasks: () => Task[], pending: { size: number }, runningAgents: () => number,
@@ -222,7 +224,7 @@ function restoreSafely(queued, runningAgents, restore, send) {
  *   busy: { value: boolean }, abort: AbortController, graceMs?: number,
  *   paused?: () => boolean, later?: (fn: () => void, ms: number) => void,
  *   send?: (obj: { type: "status", text: string }) => void, textWait?: TextWait,
- *   buildOutside?: () => boolean, key?: string, works?: (key: string) => boolean, now?: () => number,
+ *   buildOutside?: () => boolean, key?: import("./session-ref.js").SessionRef, works?: (key: string) => boolean, now?: () => number,
  *   recordProofStart?: (issue: string, session: string | undefined, works: (key: string) => boolean) => { error: string } | { list: Task[] },
  *   restoreOther?: () => void }} deps
  *   `restoreOther` (#288): opens again the wait cards answered by Other whose words went to this
@@ -297,14 +299,15 @@ export function makeTurnEnd({
       buildOutside: outside(),
     };
     // The proof run's holder works when it is another session that is busy (#241).
-    const holderWorks = (/** @type {string} */ k) => k !== key && works(k);
-    const own = key ? { session: key } : undefined; // another live session's issue is not nudged (#271)
+    const me = sessionNow(key);
+    const holderWorks = (/** @type {string} */ k) => k !== me && works(k);
+    const own = me ? { session: me } : undefined; // another live session's issue is not nudged (#271)
     const res = turnEndNudge({ tasks, ...seen, ended, ownerTyped, nudged, works: holderWorks, own }); // prettier-ignore
     textWait.line = "";
     if (res) {
       // The flow nudge first: the text wait is not looked at on the same turn end.
       const reserve = res.proof
-        ? () => reserveStart(() => recordProofStart(res.issue, key, holderWorks), send)
+        ? () => reserveStart(() => recordProofStart(res.issue, me, holderWorks), send)
         : undefined;
       const onSent = () => void nudged.set(res.issue, res.key);
       deliver(pushed, res.nudge, onSent, res.proof ? "at a proof: asked the session to start it" : "mid-work: asked the session to continue", reserve); // prettier-ignore

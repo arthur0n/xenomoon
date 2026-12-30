@@ -159,7 +159,7 @@ test("a live session's own question gives the row text, waitingKey and waitingIs
     { ...ask, id: "t1", title: "First", issue: 101, askedBy: "gone" },
     { ...ask, id: "t2", title: "Second", issue: 202, askedBy: "s2" },
   ];
-  const s2 = /** @type {StatusSession} */ ({ ...fake(), key: "s2" });
+  const s2 = /** @type {StatusSession} */ ({ ...fake(), key: "k2", id: "s2" }); // askedBy: the SDK id (#327)
   const p = withTasks(tasks, [s2]);
   assert.equal(p.lastLine, "Second");
   assert.equal(p.waitingKey, "q:t2");

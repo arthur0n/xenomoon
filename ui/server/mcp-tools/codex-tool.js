@@ -569,7 +569,7 @@ export async function runPrReview(input, send, deps = {}) {
 /** Build the Codex review tool. @param {Send} send
  * @param {Partial<PR.PrDeps> & { claude?: import("./reviewer.js").ClaudeRunner }} [deps] the
  *   pr-review's gh and tasks-op runners and the Claude reviewer (default: real)
- * @param {string} [key] the session's LiveSession.key (#156), the origin of the real tasks op */
+ * @param {import("../core/session-ref.js").SessionRef} [key] the session's SDK id or its reader (#156, #327), the origin of the real tasks op */
 export function makeCodexTool(send, deps = {}, key) {
   const prDeps = { gh: deps.gh ?? PR.defaultGh, flow: deps.flow ?? PR.defaultFlow(send, key), claude: deps.claude }; // prettier-ignore
   return tool(

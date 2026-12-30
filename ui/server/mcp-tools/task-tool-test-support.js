@@ -33,7 +33,7 @@ export function textOf(r) {
  *   owner?: "agent" | "user", note?: string, id?: string,
  *   status?: "pending" | "in_progress" | "done", _by?: string, _agentId?: string, issue?: string | number,
  *   to?: (typeof import("../features/tasks/flow-machine.js").FLOW_IDS)[number], slice?: number,
- *   waitsFor?: string | number, confirmed?: boolean, why?: string, repo?: string,
+ *   waitsFor?: string | number, confirmed?: boolean, why?: string, repo?: string, persistent?: boolean,
  *   nextIssue?: { change: string, repo?: string, state?: "to do" | "already changed" } }} input */
 export function args(input) {
   return {
@@ -60,6 +60,7 @@ export function args(input) {
     route: undefined,
     request: undefined,
     nextIssue: undefined,
+    persistent: undefined,
     ...input,
   };
 }

@@ -11,7 +11,8 @@ import { holdsOpen, holdReason, askedCard, openPushes } from "./session-hold.js"
 const quiet = (o = {}) =>
   /** @type {HoldSession} */ (
     /** @type {unknown} */ ({
-      key: "k1",
+      key: "key-1",
+      id: "k1", // askedBy names the session by its SDK id (#327)
       pending: new Map(),
       busy: { value: false },
       runningAgents: 0,

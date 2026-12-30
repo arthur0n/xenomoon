@@ -17,6 +17,7 @@ import {
   rowKey,
   rowView,
   tickStamps,
+  waitingSessions,
 } from "./tasks-view.js";
 import { useRetire } from "./useRetire.js";
 
@@ -69,6 +70,16 @@ function BoardRow({ task, send, fading, others, after }) {
     setSent(false);
     setAnswering(false);
   }, [latch, stamp, settled]);
+  // The server refused the answer (`task_refused`, e.g. under the pause, #327): the card is still
+  // open, so the row gives its controls back.
+  const refusals = useStore((s) => s.taskRefusals[task.id] ?? 0);
+  const [seenRefusals, setSeenRefusals] = useState(refusals);
+  if (seenRefusals !== refusals) {
+    setSeenRefusals(refusals);
+    latch.release();
+    setSent(false);
+    setAnswering(false);
+  }
   const question = task.kind === "question" ? rowView(task, TICK, NEXT_STATUS).question : null;
   /** Typed words go out with `typed: true`: Other (#288), which closes the card.
    * @param {string} answer @param {boolean} typed */
@@ -115,17 +126,45 @@ function BoardRow({ task, send, fading, others, after }) {
   );
 }
 
-/** The board. `others`, the project's other live sessions (#271): the status stream's live keys
- * (the Topbar's stream puts them in the store) minus this page's session key; a goal of one of them
- * shows unpinned and marked, a goal whose session is gone is the shared one (the server's rule).
+/** The lines of the other sessions that wait on a card in their chat (#327), each with an Open
+ * link to that session's page; the owner answers there.
+ * @param {{ rows: Array<{ key: string, text: string, href: string }> }} props */
+export function WaitingSessions({ rows }) {
+  if (!rows.length) return null;
+  return (
+    <div className="tasks-waiting">
+      {rows.map((r) => (
+        <div className="tasks-waiting-row" key={r.key}>
+          <span className="tasks-waiting-text">Another session waits: {r.text}</span>
+          <a className="tasks-waiting-open" href={r.href}>
+            Open
+          </a>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** The board of this page's session (#327, tasks-view.js boardList): `others`, the project's other
+ * live sessions by SDK id (the Topbar's status stream puts them in the store), `me` this page's
+ * session's id. Above it, a line for each other session that waits on a card.
  * @param {{ send: (msg: object) => void }} props */
 export default function TasksPanel({ send }) {
   const tasks = useStore((s) => s.tasks);
-  const liveKeys = useStore((s) => s.liveKeys);
+  const liveRows = useStore((s) => s.liveRows);
   const ownKey = useStore((s) => s.session.key);
-  const others = useMemo(() => otherSessions(liveKeys, ownKey), [liveKeys, ownKey]);
+  const me = useStore((s) => s.session.id ?? null);
+  const others = useMemo(
+    () =>
+      otherSessions(
+        liveRows.map((r) => r.id),
+        me,
+      ),
+    [liveRows, me],
+  );
+  const waiting = useMemo(() => waitingSessions(liveRows, ownKey), [liveRows, ownKey]);
   const { dismissed, fading } = useRetire(tasks);
-  const { visible, live, groups } = useMemo(() => boardList(tasks, dismissed, others), [tasks, dismissed, others]); // prettier-ignore
+  const { visible, live, groups } = useMemo(() => boardList(tasks, dismissed, others, me), [tasks, dismissed, others, me]); // prettier-ignore
   return (
     <>
       <div className="side-head">
@@ -135,6 +174,9 @@ export default function TasksPanel({ send }) {
         </span>
       </div>
       <div className="rail-body">
+        <PartGuard part="waiting sessions">
+          <WaitingSessions rows={waiting} />
+        </PartGuard>
         <div id="tasks-list">
           {visible.map((t) => {
             const group = groups.get(t.id);

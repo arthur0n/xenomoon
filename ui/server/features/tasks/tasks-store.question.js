@@ -2,7 +2,12 @@
 // question" rule, the open-question lookup and the filing of a question with its dedup. Pure: the
 // caller reads and writes the board (tasks-store.js findOpenQuestion / addQuestion).
 import { makeTask } from "./flow-task.js";
-import { clampOptions, presetFields, samePreset } from "../../../lib/question-preset.js";
+import {
+  clampOptions,
+  isSetupPreset,
+  presetFields,
+  samePreset,
+} from "../../../lib/question-preset.js";
 import { contextRefusal } from "../../../lib/card-context.js";
 import { removalGuard } from "./tasks-store.remove.js";
 
@@ -65,8 +70,8 @@ const trimmedOptions = (options) =>
  *   note?: string, why?: string }} QuestionSpec */
 
 /** File an async question into `list` (changed in place), with addQuestion's dedup: a duplicate of
- * a still-open question refreshes its options, its why and its asker (`askedBy`, when given: the
- * latest session that asked waits for the answer, #156) instead of stacking a second record. `note`
+ * a still-open question of the same asker (any asker for a setup question, #327) refreshes its
+ * options, its why and its asker (`askedBy`, when given, #156) instead of stacking a second record. `note`
  * is kept on a new record only. A question without a why, or with an option that has no meaning,
  * is refused by the one card check (contextRefusal, #230) and nothing is filed.
  * @param {Task[]} list @param {QuestionSpec} spec
@@ -80,7 +85,7 @@ export function fileQuestion(list, spec) {
   if (refusal) return refusal;
   const fields = presetFields(preset);
   const asker = askedBy ? { askedBy } : {};
-  const open = list.find(
+  const same = list.filter(
     (t) =>
       t.kind === "question" &&
       t.status !== "done" &&
@@ -88,6 +93,12 @@ export function fileQuestion(list, spec) {
       normalizeQ(t.title) === normalizeQ(question) &&
       samePreset(t, fields),
   );
+  // An ordinary question is the same card only for the session that asked it (#327): its own card
+  // first, else a card with no asker. A setup question stays one card per project, whoever asks it.
+  const anyAsker = isSetupPreset(fields.preset) || !askedBy;
+  const open = anyAsker
+    ? same[0]
+    : (same.find((t) => t.askedBy === askedBy) ?? same.find((t) => !t.askedBy));
   if (open) {
     // Duplicate of a still-open question: refresh options, don't stack a second record.
     const clamped = clampOptions(options);

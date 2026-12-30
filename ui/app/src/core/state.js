@@ -83,7 +83,11 @@
  * @property {Omit<import("../../../lib/types.js").Pulse, "seen">} pulse - ambient landing sweep; the LED reads this (server owns it, `seen` stays server-side)
  * @property {import("../../../lib/types.js").OwnerRules} ownerRules - this session's owner switches and their lines (#222), replaced by every `ownerRules` snapshot
  * @property {readonly string[]} liveKeys - the keys of the project's live sessions, this one included, from the status stream's `sessionList` (store.js markLiveSessions, #271); empty before its first message
+ * @property {readonly LiveRow[]} liveRows - the same sessions with their SDK id and the card each waits on (#327): the Tasks list's reach rule and its waiting lines
  */
+/** A live session as the Tasks list reads it (#327): `id` null until the SDK names it; `waiting`
+ * the text of a card in its chat (a permission or a form), absent else.
+ * @typedef {{ key: string, id: string | null, waiting?: string }} LiveRow */
 
 /** @returns {State} */
 export function initialState() {
@@ -131,5 +135,6 @@ export function initialState() {
     },
     ownerRules: { findings: false, design: false, lines: [] },
     liveKeys: [],
+    liveRows: [],
   };
 }

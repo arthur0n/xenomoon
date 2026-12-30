@@ -69,6 +69,7 @@ import { boardWritten, heldWrite, stagedBoard } from "./tasks-store.stage.js";
 import { restartOp } from "./tasks-store.remove.js";
 import { nextIssueRefusal } from "./next-issue.js";
 import { addTasks } from "./tasks-store.add.js";
+import { leftAlone, prunable, reachable, reachRefusal, withPin } from "./tasks-store.reach.js";
 
 // A land records what it wrote on the flow through this file's one flow writer (#76).
 useFlowWriter(writeFlowRecord);
@@ -225,6 +226,7 @@ const boardGuard = (list, op, origin) =>
   presetGuard(list, op, origin) ??
   waitCardGuard(list, op, origin) ??
   goalRefusal(list, op, origin) ??
+  reachRefusal(list, op, origin) ??
   nextIssueRefusal(op) ??
   todoGuard(list, op);
 
@@ -271,7 +273,7 @@ function nextOp(list, issue, rules) {
  * waiting state IS written). `info` is op "flow"'s and op "next"'s status line. Every board mutation
  * path (tasks tool, browser task_update) goes through here, so the flow-task guard
  * lives here and nowhere else.
- * @param {{ op: string, title?: string, owner?: string, note?: string, status?: string, id?: string, _by?: string, _agentId?: string, _session?: string, _route?: string, _request?: string, answer?: string, typed?: boolean, issue?: string | number, repo?: string, to?: string, waitsFor?: string | number, confirmed?: boolean, why?: string, slice?: number, red?: boolean, package?: unknown, adopt?: unknown, accept?: unknown, tag?: unknown, nextIssue?: import("./next-issue.js").NextIssueInput, tasks?: Array<{ title?: string, owner?: string, note?: string, issue?: string | number }> }} op
+ * @param {{ op: string, title?: string, owner?: string, note?: string, status?: string, id?: string, _by?: string, _agentId?: string, _session?: string, persistent?: boolean, _route?: string, _request?: string, answer?: string, typed?: boolean, issue?: string | number, repo?: string, to?: string, waitsFor?: string | number, confirmed?: boolean, why?: string, slice?: number, red?: boolean, package?: unknown, adopt?: unknown, accept?: unknown, tag?: unknown, nextIssue?: import("./next-issue.js").NextIssueInput, tasks?: Array<{ title?: string, owner?: string, note?: string, issue?: string | number }> }} op
  *   `_session` is the store's own (from `origin.session`): a value the caller put there is replaced
  * @param {string} now
  * @param {OpOrigin} [origin] default: not the owner, no session
@@ -293,7 +295,7 @@ export function applyTaskOp(op, now, origin = {}, publishDeps) {
   const refused = boardGuard(list, op, origin);
   if (refused) return { list, error: refused };
   if (op.op === "objective") return writeObjective(list, op, now, origin.session);
-  if (op.op === "add") addTasks(list, op, now);
+  if (op.op === "add") addTasks(list, op, now, origin.session);
   else if (op.op === "update") {
     // The owner's answer on a wait card: recorded with the wait's end in one write (#112 R11c).
     // An answer on a preset question records only from a click on an option (#151 C5). The
@@ -303,7 +305,7 @@ export function applyTaskOp(op, now, origin = {}, publishDeps) {
     list = list.map((t) => {
       if (t.id !== op.id) return t;
       return {
-        ...t,
+        ...withPin(t, op.persistent, origin.session), // the owner's pin (#327)
         ...(op.title != null ? { title: String(op.title).slice(0, 200) } : {}),
         ...(op.note != null ? { note: String(op.note).slice(0, 500) } : {}),
         ...(op.status != null && STATUSES.has(op.status)
@@ -658,14 +660,13 @@ function objectiveTag(raw) {
  * work instead of a graveyard of completed items. Keeps open tasks and every
  * user-owned to-do (those are the user's to clear) — except a CLOSED objective, which
  * is the session's finished aim, not a to-do. Returns the new list, or
- * null when nothing was pruned (so the caller can skip a redundant broadcast).
- * @returns {Task[] | null} */
-export function pruneDoneTasks() {
+ * null when nothing was pruned (so the caller can skip a redundant broadcast). With `session`
+ * (#327): only the tasks in its reach go, never a persistent one (the owner clears those).
+ * @param {string} [session] @returns {Task[] | null} */
+export function pruneDoneTasks(session) {
   const list = readTasks();
   const held = heldWaitCards(list); // a card a wait still names stays (#112 R11e)
-  const kept = list.filter(
-    (t) => held.has(t.id) || t.status !== "done" || (t.owner !== "agent" && t.kind !== "objective"),
-  );
+  const kept = list.filter((t) => held.has(t.id) || !prunable(t, session));
   if (kept.length === list.length) return null;
   writeTasks(kept);
   return kept;
@@ -674,16 +675,17 @@ export function pruneDoneTasks() {
 /** Add one in_progress agent task bridging a backgrounded worker onto the board;
  * returns the new list plus the created id (so the caller can settle it later).
  * Tagged `agent: "background"` so the straggler sweep never touches a live worker.
+ * It belongs to the session that started the worker (`session`, #327).
  * @param {string} title @param {string | undefined} note @param {string} now
- * @returns {{ list: Task[], id: string }} */
-export function addBackgroundTask(title, note, now) {
+ * @param {string} [session] @returns {{ list: Task[], id: string }} */
+export function addBackgroundTask(title, note, now, session) {
   const list = readTasks();
   const task = makeTask(
     list,
     { title, note, status: "in_progress", owner: "agent", agent: "background" },
     now,
   );
-  list.push(task);
+  list.push(session ? { ...task, session } : task);
   writeTasks(list);
   return { list, id: task.id };
 }
@@ -721,17 +723,19 @@ export function addQuestion(q) {
  * label so only its tasks close (see closeOpenByAgent / the `complete_open` op).
  * With no `agent`, closes ALL open agent tasks (blunt fallback). With `agentId` (a helper's
  * op complete_open, #262), only the tasks with that label AND that id: a task with no id stays.
+ * With `session` (#327), only the tasks in its reach, never a persistent one.
  * Always writes and returns the new list so the caller can broadcast + summarize.
- * @param {string} [agent] @param {string} [agentId] @returns {Task[]} */
-export function closeOpenAgentTasks(agent, agentId) {
-  const { list } = closeOpen(agent, agentId);
+ * @param {string} [agent] @param {string} [agentId] @param {string} [session] @returns {Task[]} */
+export function closeOpenAgentTasks(agent, agentId, session) {
+  const { list } = closeOpen(agent, agentId, session);
   writeTasks(list);
   return list;
 }
 
 /** closeOpenAgentTasks's close, not written: `changed` false = no task closed.
- * @param {string} [agent] @param {string} [agentId] @returns {{ list: Task[], changed: boolean }} */
-function closeOpen(agent, agentId) {
+ * @param {string} [agent] @param {string} [agentId] @param {string} [session]
+ * @returns {{ list: Task[], changed: boolean }} */
+function closeOpen(agent, agentId, session) {
   // An open flow task is closed only by op "flow" (setFlow), a wait card only by the owner's answer.
   const all = readTasks();
   const held = heldWaitCards(all);
@@ -739,6 +743,8 @@ function closeOpen(agent, agentId) {
   const list = all.map((t) => {
     // A waiting row (#331) is no agent's: it stays until it is in an issue's contract.
     if (!isCallersTask(t, agent, agentId) || t.status === "done" || t.kind === "flow" || held.has(t.id) || t.nextIssue) return t; // prettier-ignore
+    // Another session's task and a persistent one stay open (#327).
+    if (leftAlone(t, session)) return t;
     changed = true;
     return { ...t, status: /** @type {Task["status"]} */ ("done") };
   });
@@ -777,14 +783,16 @@ export function closeOpenByAgent(agent, agentId) {
  * @param {Set<string>} running labels of sub-agents still in flight
  * @param {boolean} [anyBackgroundLive] a background worker is still in flight (default
  *   true = conservative: keep "background" tasks unless the caller knows none live)
+ * @param {string} [session] the sweeping session (#327): another session's tasks and a persistent one stay
  * @returns {Task[] | null} */
-export function closeStragglerTasks(running, anyBackgroundLive = true) {
+export function closeStragglerTasks(running, anyBackgroundLive = true, session) {
   const list = readTasks();
   const held = heldWaitCards(list);
   let changed = false;
   const next = list.map((t) => {
     if (
       held.has(t.id) ||
+      leftAlone(t, session) ||
       t.owner !== "agent" ||
       t.status === "done" ||
       t.kind === "flow" ||
@@ -805,7 +813,8 @@ export function closeStragglerTasks(running, anyBackgroundLive = true) {
 
 /** One-line summary for the tool result. Always names the still-open tasks so the
  * agent can tell at a glance whether its work is closed (not just a count).
- * @param {Task[]} list @param {string} [session] the caller's: its goal leads (#271, callerGoal)
+ * @param {Task[]} list @param {string} [session] the caller's: its goal leads (#271, callerGoal),
+ *   and only the tasks in its reach are listed (#327, tasks-store.reach.js)
  * @returns {string} */
 export function summarize(list, session) {
   // The objective leads every result — the aim re-enters context on every board call.
@@ -816,7 +825,7 @@ export function summarize(list, session) {
       ?.map((l) => `${l}\n`)
       .join("") ?? "";
   const head = aim ? `OBJECTIVE: ${aim.title}\n${lines}` : "";
-  const rest = aim ? list.filter((t) => t.id !== aim.id) : list;
+  const rest = list.filter((t) => t.id !== aim?.id && reachable(t, session));
   const open = rest.filter((t) => t.status !== "done");
   const done = rest.length - open.length;
   const base = `${rest.length} task${rest.length === 1 ? "" : "s"} (${done} done).`;

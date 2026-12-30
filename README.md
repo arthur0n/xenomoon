@@ -32,7 +32,7 @@ Create a workspace folder and run one command in it. Your project must already e
 
 ```bash
 mkdir -p workspace && cd workspace
-npx github:arthur0n/xenomoon ../myapp --domain=webapp
+npx github:arthur0n/xenomoon install ../myapp --domain=webapp
 ```
 
 It creates one copy named `framework` in the workspace, asks for a port and your optional workers, and links the `xenomoon` CLI.

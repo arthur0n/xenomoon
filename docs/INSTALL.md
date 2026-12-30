@@ -9,7 +9,7 @@ command, run inside the workspace:
 
 ```bash
 mkdir -p workspace && cd workspace          # the folder where the install will live
-npx github:arthur0n/xenomoon ../myapp --domain=webapp    # ../myapp must already exist
+npx github:arthur0n/xenomoon install ../myapp --domain=webapp    # ../myapp must already exist
 ```
 
 If one copy is registered on this machine, the project is added to it, whatever its domain

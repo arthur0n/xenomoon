@@ -105,6 +105,24 @@ test("a top folder names each repo found or not, and a broken repo file or repo 
   assert.match(badConfig.label, /\.issuekit\.json is broken \(bad JSON\)/);
 });
 
+test("a top folder with one repo and worktrees of it beside: a project of one repo, not several", () => {
+  const dir = realpathSync(testTempDir("xm-doc-ik-wt-"));
+  mkdirSync(path.join(dir, "x", ".git", "worktrees"), { recursive: true });
+  for (const wt of ["x-2", "x-3"]) {
+    mkdirSync(path.join(dir, wt));
+    writeFileSync(path.join(dir, wt, ".git"), `gitdir: ${path.join(dir, "x", ".git", "worktrees", wt)}\n`); // prettier-ignore
+  }
+  writeFileSync(path.join(dir, "x", ".issuekit.json"), "{}");
+  mkdirSync(path.join(dir, ".xenomoon"));
+  const repos = [{ name: "x", path: "x", remote: "git@github.com:acme/x.git" }];
+  writeFileSync(path.join(dir, ".xenomoon", "workspace.json"), JSON.stringify({ version: 1, repos })); // prettier-ignore
+  const ws = workspaceRepos(dir);
+  assert.ok(ws && "repos" in ws);
+  const row = issuekitRow({ ...BASE, workspaceTop: true, repos: ws.repos });
+  assert.equal(row.ok, true);
+  assert.equal(row.label, "issuekit shipped (top folder of a project with one repo: the top folder needs no init; the repo is set up on its own): x bound"); // prettier-ignore
+});
+
 test("a project whose issues live in a separate tracker (github.issuesRepo) is never told to run init in the code repo", () => {
   const one = issuekitRow({ ...BASE, issuesRepo: "acme/z" });
   assert.equal(one.ok, true, one.label);

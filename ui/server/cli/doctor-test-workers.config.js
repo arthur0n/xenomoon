@@ -325,32 +325,64 @@ function worstOf(set) {
   return values.find((l) => !(Number.isInteger(l.n) && l.n >= 1)) ?? values.reduce((a, b) => (b.n > a.n ? b : a)); // prettier-ignore
 }
 
+/** Why one entry of a `projects` list cannot be read, or "" when it can. `inherits`: the top
+ * limit holds for it, so an own limit next to it cannot be read either.
+ * @param {string} code @param {Map<number, Literal>} strings
+ * @param {{ text: string, start: number }} entry @param {boolean} inherits @returns {string} */
+function entryProblem(code, strings, { text: t, start }, inherits) {
+  if (/^["'`]/.test(t)) return "an entry is a config file";
+  if (t.startsWith("...")) return "an entry is spread from code";
+  const notPlain = entryWhy(code, strings, start, start + t.length);
+  if (notPlain) return notPlain;
+  const ext = ownExtends(code, start, start + t.length);
+  if (ext !== null && ext !== "true" && ext !== "false") return "an entry extends another config";
+  if (OWN_LIMIT.test(t) && inherits) return "an entry sets its own limit";
+  return "";
+}
+
+/** The value text of the entry's own `extends` key (a key of the entry object itself, not of
+ * data nested in it), or null. @param {string} code @param {number} start @param {number} end
+ * @returns {string | null} */
+function ownExtends(code, start, end) {
+  const open = code.indexOf("{", start);
+  if (open < 0 || open >= end) return null;
+  for (const m of code.slice(open, end).matchAll(/\bextends\s*:\s*/g)) {
+    const at = open + (m.index ?? 0);
+    if (ownerOf(code, at) === open) return valueAt(code, at + m[0].length).text;
+  }
+  return null;
+}
+
 /** What the entries of a Vitest `projects` list decide, or null when they leave it to the top.
  * The top limit holds for an inline entry without its own (up to 4; in 5 unless `extends` is
  * false or a path): a path, a spread, an entry from code or `extends` cannot be read; an own
  * limit next to a top limit cannot either. With no top limit, an entry without its own runs
- * uncapped (null), and when every entry sets its own, the worst of them decides. Inside an
+ * uncapped (null), and when every entry sets its own, the worst of them decides. An entry with
+ * `extends: false` inherits nothing: the top limit does not hold for it, it is judged by its own
+ * limit (none: the run is uncapped), and the worst of it and the top limit decides. Inside an
  * entry only a plain literal is read: anything else could set a limit the text does not show.
  * @param {string} code @param {Map<number, Literal>} strings @param {Span} span
- * @param {{ top: boolean, major: number | null, pool: string }} ctx @returns {Limit | null} */
+ * @param {{ top: Limit | null, major: number | null, pool: string }} ctx @returns {Limit | null} */
 function projectsLimit(code, strings, span, ctx) {
   const why = (/** @type {string} */ what) => /** @type {Limit} */ ({ kind: "unknown", why: `several projects inside: ${what}` }); // prettier-ignore
   if (!span.text.startsWith("[")) return why("the list comes from code");
   /** @type {Limit[]} */
   const set = [];
   let uncapped = false;
+  let alone = false;
   for (const { text: t, start } of entriesOf(code, span.start)) {
-    if (/^["'`]/.test(t)) return why("an entry is a config file");
-    if (t.startsWith("...")) return why("an entry is spread from code");
-    const notPlain = entryWhy(code, strings, start, start + t.length);
-    if (notPlain) return why(notPlain);
-    if (/\bextends\s*:(?!\s*true\b)/.test(t)) return why("an entry extends another config");
-    if (OWN_LIMIT.test(t) && ctx.top) return why("an entry sets its own limit");
+    const free = ownExtends(code, start, start + t.length) === "false";
+    const problem = entryProblem(code, strings, { text: t, start }, Boolean(ctx.top) && !free);
+    if (problem) return why(problem);
+    alone ||= free;
     const own = OWN_LIMIT.test(t) ? entryLimit(code, strings, start, start + t.length, ctx) : null; // prettier-ignore
     if (own) set.push(own);
-    else uncapped = true;
+    else if (free || !ctx.top) uncapped = true;
+    else set.push(ctx.top);
   }
-  return ctx.top || uncapped || !set.length ? null : worstOf(set);
+  if (ctx.top && !alone) return null;
+  if (uncapped) return ctx.top ? { kind: "none" } : null;
+  return set.length ? worstOf(set) : null;
 }
 
 const FROM_ELSEWHERE = { kind: "unknown", why: "the options may come from another file" };
@@ -376,7 +408,7 @@ export function vitestConfigLimit(src, major) {
   const hits = own.filter((h) => h.key !== "projects" && h.key !== "workspace");
   const pool = poolOf(code, strings, hits, major ?? 4);
   const found = limitInTest(code, strings, hits, major, pool);
-  const entries = span ? projectsLimit(code, strings, span, { top: found !== null, major, pool }) : null; // prettier-ignore
+  const entries = span ? projectsLimit(code, strings, span, { top: found, major, pool }) : null; // prettier-ignore
   if (entries) return entries.kind === "unknown" ? entries : { ...entries, pool };
   if (found) return found.kind === "unknown" ? found : { ...found, pool };
   if (borrows(code, at, end, span) || /\bmergeConfig\s*\(/.test(code))

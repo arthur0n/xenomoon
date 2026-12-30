@@ -96,10 +96,12 @@ export function issuekitRow(f) {
   const tracker = trackerText(issuesRepo);
   if (workspaceTop) {
     const repos = f.repos ?? [];
+    // The repos counted are those of the repo list: a git worktree beside a repo is not one.
+    const shape = repos.length === 1 ? "one repo: the top folder needs no init; the repo is set up on its own" : "several repos: the top folder needs no init; each repo is set up on its own"; // prettier-ignore
     return {
       ok: repos.every((r) => r.bound || (Boolean(issuesRepo) && !r.error)),
       hard: false,
-      label: `issuekit shipped (top folder of a project with several repos: the top folder needs no init; each repo is set up on its own${onPath}${tracker})${repos.length ? reposText(repos, issuekit, issuesRepo) : ""}`, // prettier-ignore
+      label: `issuekit shipped (top folder of a project with ${shape}${onPath}${tracker})${repos.length ? reposText(repos, issuekit, issuesRepo) : ""}`, // prettier-ignore
     };
   }
   if (config && f.configError)

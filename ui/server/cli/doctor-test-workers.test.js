@@ -175,6 +175,27 @@ test("projects inside: extends true in any spacing inherits the root, it is no o
   assert.match(String(/** @type {{ why?: string }} */ (path).why), /extends another config/);
 });
 
+test("projects inside: extends false inherits nothing, so the top limit does not hold for that entry", () => {
+  const n = (/** @type {import("./doctor-test-workers.config.js").Limit} */ l) => (l.kind === "value" ? l.n : l.kind); // prettier-ignore
+  for (const e of ["extends : false", "extends:false"])
+    assert.equal(n(vitestConfigLimit(vitest(`maxWorkers: 4, projects: [{ ${e}, test: { name: "a" } }]`), 4)), "none", e); // prettier-ignore
+  const own = `{ extends: false, test: { maxWorkers: 2 } }`;
+  assert.equal(n(vitestConfigLimit(vitest(`maxWorkers: 4, projects: [${own}, { test: {} }]`), 4)), 4); // prettier-ignore
+  assert.equal(n(vitestConfigLimit(vitest(`maxWorkers: 1, projects: [${own}]`), 4)), 2);
+  assert.equal(n(vitestConfigLimit(vitest(`projects: [${own}]`), 4)), 2);
+});
+
+test("projects inside: only the entry's own extends key counts, not one in data nested in it", () => {
+  const n = (/** @type {import("./doctor-test-workers.config.js").Limit} */ l) => (l.kind === "value" ? l.n : l.kind); // prettier-ignore
+  for (const nested of [
+    `{ extends: true, test: { provide: { extends: false } } }`,
+    `{ test: { provide: { extends: false } }, extends: true }`,
+  ])
+    assert.equal(n(vitestConfigLimit(vitest(`maxWorkers: 4, projects: [${nested}]`), 4)), 4, nested); // prettier-ignore
+  const path = `{ test: { name: "a", provide: { extends: "./b.js" } } }`;
+  assert.equal(n(vitestConfigLimit(vitest(`maxWorkers: 4, projects: [${path}]`), 4)), 4);
+});
+
 test("a jest or vitest bin file started by node is read as that runner, with its --config", () => {
   const scripts = {
     a: "node --env-file=.env.test ./node_modules/jest/bin/jest.js --config cfg/j.cjs",

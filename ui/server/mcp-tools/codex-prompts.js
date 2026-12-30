@@ -1,6 +1,7 @@
 // The prompt texts of mcp__ui__codex: the shared audit/design rubric pieces and the two prompt
 // builders that wrap them. Moved out of codex-tool.js unchanged (#110); codex-tool.js imports them.
 import { randomBytes } from "node:crypto";
+import { TEST_WORKERS, CAP_FROM_CORES } from "../../lib/test-workers.js";
 
 // The framework's audit rubric. This is the whole reason kind:"audit" exists: the vendored
 // adversarial template is calibrated for PRECISION ("prefer one strong finding over several weak
@@ -29,6 +30,12 @@ const LADDER_AND_OUTPUT = [
   "",
   "End with exactly one line: TOTAL: <n> findings (<a> P0, <b> P1, <c> P2, <d> P3)",
 ];
+// "Test runs share one machine" (#336): the audit and the pull request review refuse a test config
+// with no worker cap. Only in the audit rubric: the design attack has no config to read.
+export const TEST_CAP_RULE =
+  "- A change that adds or edits a test config (Vitest, Jest, or a `node --test` script) with no " +
+  `worker cap is a [P1]: it must cap the workers at ${TEST_WORKERS} or lower from ` +
+  `${CAP_FROM_CORES} cores up. "50%" is no cap; one worker is.`;
 const AUDIT_HEADING = "## [P0] <one-line title>";
 const DESIGN_HEADING = "## [P0][tech] <one-line title>   (or ## [P0][business] <one-line title>)";
 const AUDIT_RUBRIC = [
@@ -42,6 +49,7 @@ const AUDIT_RUBRIC = [
   "- Every finding needs file:line evidence from code you actually read, and a concrete,",
   "  reachable failure scenario. If you cannot point at a line, drop the finding.",
   "- Read ONLY files relevant to the stated scope; do not crawl the whole repository.",
+  TEST_CAP_RULE,
   ...READ_ONLY_RULE,
   '- "Nothing found" is a valid answer ONLY if you inspected the whole scope and say so.',
   "",

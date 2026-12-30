@@ -41,7 +41,7 @@
     "library:index": "node ui/server/cli/gen-library-index.js --write",
     "check:deps": "node ui/server/cli/check-deps.js",
     "test": "node ui/server/cli/run-checks.js test:run",
-    "test:run": "env -u XENOMOON_GH_IDENTITY node --import ./ui/jsx-test-loader.js --test $(find ui \\( -name '*.test.js' -o -name '*.test.jsx' \\) -not -path '*/node_modules/*') && node ui/reducer.check.js && node ui/server/features/skills/skills.check.js && node ui/server/features/pulse/pulse.check.js",
+    "test:run": "env -u XENOMOON_GH_IDENTITY node --import ./ui/jsx-test-loader.js --test $(node ui/server/cli/test-concurrency.js) $(find ui \\( -name '*.test.js' -o -name '*.test.jsx' \\) -not -path '*/node_modules/*') && node ui/reducer.check.js && node ui/server/features/skills/skills.check.js && node ui/server/features/pulse/pulse.check.js",
     "test:onboarding": "node ui/server/cli/run-checks.js test:onboarding:run",
     "test:onboarding:run": "node ui/server/cli/onboarding.check.js",
     "lint": "eslint . --max-warnings 0",

@@ -257,7 +257,7 @@ test("pr-review (#189): a given pr number is the one gh reads; without it gh rea
 
 test("#155 no epic, no projectSize: the pr-review prompt is byte-identical to before", () => {
   const sha = (/** @type {string} */ s) => createHash("sha256").update(s).digest("hex");
-  const before = "4a77f86413c3fd5df271c6b39b92a864aed0b61e47aab9f245664e445fc00273";
+  const before = "a02d09d4f723410b947416a22454dabd6e856c1ca7ddd3fff7550f59901f5ae3"; // #336: + the test-runs line
   assert.equal(sha(prReviewPrompt(PIN)), before);
   assert.equal(sha(prReviewPrompt(PIN, { neighbours: "", projectSize: "" })), before);
 });

@@ -9,7 +9,7 @@ description: >-
 model: opus
 effort: high
 color: amber
-skills: caveman-forge, tasks-mcp, agent-report, implement-method, worktree-discipline, project-library
+skills: caveman-forge, tasks-mcp, agent-report, implement-method, worktree-discipline, project-library, test-runs
 tools: Bash, Read, Edit, Write, Grep, Glob, Agent, mcp__ui__tasks, mcp__ui__library
 ---
 

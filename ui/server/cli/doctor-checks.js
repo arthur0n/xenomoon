@@ -28,6 +28,7 @@ import { hooksOffWarning } from "./install-main-guard.js";
 import { frameworkPluginDir } from "../core/project-domain.js";
 import { hookRows, terminalRoute } from "./doctor-hooks.js";
 import { issuekitRow, isWorkspaceTop } from "./doctor-issuekit.js";
+import { testWorkersRows, uncappedTestConfigs } from "./doctor-test-workers.js";
 import { INTERNAL_LIBRARY_DIR } from "../features/library/project-library.js";
 
 /** Count files with a suffix in a dir (0 if missing). @param {string} dir @param {string} suffix */
@@ -356,6 +357,8 @@ const checks = [
   ...(await hookRows(FRAMEWORK_DIR)),
   // A bound install protects main through its husky hooks; the row shows only when they are off.
   ...((w) => (w ? [{ ok: false, hard: false, label: w }] : []))(hooksOffWarning(FRAMEWORK_DIR)),
+  // Test runs share one machine (#336): a warning only when a test config has no worker cap.
+  ...testWorkersRows(uncappedTestConfigs(PROJECT_DIR)),
   // Registry reconciliation. The machine's install index is what lets a verb find the right
   // install when cwd is a project rather than an install; an install missing from it silently
   // degrades to "ambiguous" (or, when it is the only one, to a lucky guess). Self-heal here

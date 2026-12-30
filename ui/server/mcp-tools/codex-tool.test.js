@@ -393,12 +393,16 @@ test("audit + only: a restrictive scope, never 'audit everything in scope'", asy
   assert.ok(!prompt.includes("relative to `main`"), "only replaces the scope sentence");
   assert.match(prompt, /Weight these areas first: the retry loop\./);
   assert.ok(prompt.startsWith("You are auditing code"), "still the audit rubric");
+  assert.ok(
+    prompt.includes("with no worker cap is a [P1]: it must cap the workers at 4 or lower from 8 cores up."), // prettier-ignore
+    "the test-runs rule (#336) reaches the audit codex runs",
+  );
 });
 
 // sha256 of the audit prompt as the code at HEAD d0f480d builds it (before `design`/`only`):
-// with no input, and with { focus: "the auth boundary", base: "main" }.
-const AUDIT_DEFAULT_SHA = "467c24d832373cdcd9a07bad8839ea9af0fd3b807027219cbc8eff6133a169f2";
-const AUDIT_FOCUS_BASE_SHA = "4689298170a2aa1a9a95d0b1553db18774367207cc64013b12fb98621c7c6075";
+// with no input, and with { focus: "the auth boundary", base: "main" }; #336 added the test-runs line.
+const AUDIT_DEFAULT_SHA = "3de9e4832b686af68138a53b1f1c3c7569c7082a3d1cd209c1c4b25ddf196e10";
+const AUDIT_FOCUS_BASE_SHA = "a10374021b3cb866d29942060e514279797312202cdec5f615f2deccbc552c24";
 
 test("calls without the new fields build exactly the argv they built before", async () => {
   installRecorder({ codex: { status: 0, stdout: "fine" } });

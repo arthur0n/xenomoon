@@ -6,7 +6,7 @@
 
 ![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)
 ![Status: experimental](https://img.shields.io/badge/Status-experimental-orange.svg)
-![Skills: 33](https://img.shields.io/badge/Skills-33-b08d57)
+![Skills: 34](https://img.shields.io/badge/Skills-34-b08d57)
 ![Agents: 10](https://img.shields.io/badge/Agents-10-b08d57)
 ![Domains: coghatch · expoapp · framework · webapp](https://img.shields.io/badge/Domains-coghatch_·_expoapp_·_framework_·_webapp-b08d57)
 

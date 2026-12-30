@@ -1,0 +1,88 @@
+---
+name: test-runs
+agents: [developer, tester]
+domain: universal
+description: Test runs share one machine — every test config caps its workers at 4 from 8 cores up (Vitest, Jest, node --test, every package of a monorepo), smaller machines keep the default, never raise a testTimeout to hide load, changed-files tests while working and the full gate once per agent at the end. Load before you add or edit a test config or a test script, and before you run a full gate.
+---
+
+# Test runs share one machine
+
+Several sessions run their test gates at the same time on one machine.
+Uncapped, each run starts one worker per core.
+The load then goes so high that slow tests go over their time limits from load, not from a bug.
+
+## The rule
+
+- Every test config caps its workers at **4 on a machine with 8 or more cores**.
+- A smaller machine (a CI runner, say) keeps the runner's default.
+- It holds for Vitest, Jest and `node --test`, in **every package** of a monorepo.
+  A package that can run on its own needs its own cap.
+- The reason sits in a comment beside the cap.
+- A config already under 4 for a reason keeps its value.
+- `"50%"` is no cap: it is 6 workers on 12 cores.
+  One worker (`fileParallelism: false`, `--runInBand`) is a cap.
+- **Never raise a `testTimeout` to hide load.** Cap the workers first, then measure.
+
+## The forms
+
+Vitest, inside `test` of the config:
+
+```js
+import { availableParallelism } from "node:os";
+
+export default defineConfig({
+  test: {
+    // Test runs share one machine: 4 workers from 8 cores up, smaller machines keep the default.
+    ...(availableParallelism() >= 8 ? { maxWorkers: 4 } : {}),
+  },
+});
+```
+
+Jest, at the top level of a JS config:
+
+```js
+import { availableParallelism } from "node:os";
+
+export default {
+  // Test runs share one machine: 4 workers from 8 cores up, smaller machines keep the default.
+  ...(availableParallelism() >= 8 ? { maxWorkers: 4 } : {}),
+};
+```
+
+`node --test`: the script adds `--test-concurrency=4` from 8 cores up and nothing below.
+`NODE_OPTIONS` does not take this flag, so a small script prints it:
+
+```js
+import { availableParallelism } from "node:os";
+// Test runs share one machine: 4 workers from 8 cores up, smaller machines keep the default.
+if (availableParallelism() >= 8) console.log("--test-concurrency=4");
+```
+
+```json
+"test": "node --test $(node scripts/test-concurrency.js) <the test files>"
+```
+
+An environment variable such as `VITEST_MAX_WORKERS` overrides the config: do not set it higher.
+
+## How to run tests
+
+- While you work, run only the tests of the files you changed.
+- Run the full gate **once per agent, at the end**.
+
+## Optional, per project
+
+Each project decides these; none is required:
+
+- reusing workers between test files;
+- a compile cache;
+- `vmThreads`;
+- a check that the list of test files is complete.
+
+`isolate: false` is allowed only when the suite passes in the default order
+and in three shuffled orders.
+
+## Who checks it
+
+- The review refuses a new or edited test config with no cap.
+- The health check (`npm run doctor`) warns on a project with no cap. It never blocks.
+  It reads text, so it can miss a cap from an imported config or an environment variable.

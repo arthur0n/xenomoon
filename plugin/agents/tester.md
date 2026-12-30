@@ -9,7 +9,7 @@ description: >-
 model: sonnet
 effort: high
 color: yellow
-skills: caveman-forge, tasks-mcp, qa-method, project-library
+skills: caveman-forge, tasks-mcp, qa-method, project-library, test-runs
 tools: Bash, Read, Grep, Glob, mcp__ui__tasks, mcp__ui__ask, mcp__ui__library
 ---
 

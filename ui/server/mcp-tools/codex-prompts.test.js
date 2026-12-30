@@ -14,6 +14,14 @@ import {
 
 const MARK = "## [P0][tech] <one-line title>   (or ## [P0][business] <one-line title>)";
 
+test("#336 the audit refuses a test config with no worker cap as a P1; the design attack does not carry it", () => {
+  const rule =
+    "- A change that adds or edits a test config (Vitest, Jest, or a `node --test` script) with no " +
+    'worker cap is a [P1]: it must cap the workers at 4 or lower from 8 cores up. "50%" is no cap; one worker is.';
+  assert.ok(auditPrompt({ scope: "branch" }).split("\n").includes(rule), "the audit carries it");
+  assert.ok(!designPrompt({ design: "Add refunds." }, { tag: "t1" }).includes("worker cap"));
+});
+
 test("businessRules ride verbatim between their own markers, with the owner's instruction, before the design", () => {
   const rules = '- a refund needs a manager\n- çé 漢字 "quoted"';
   const prompt = designPrompt({ design: "Add refunds.", businessRules: rules }, { tag: "t1" });
@@ -132,7 +140,7 @@ const DESIGN_IN = { design: "Add refunds.", businessRules: "a rule", focus: "f" 
 
 test("#155 no epic, no projectSize: the audit prompt is byte-identical to before", () => {
   const input = { scope: /** @type {const} */ ("branch"), focus: "the save path" };
-  const before = "b216ea406b0d3ae34402b4ebff28a498e175aecc3a91ac41f5cb1949adca465f";
+  const before = "3d6e6701a2d7b36698c2f0bc4ad71c99749240612905e279b2f7c9543d898596"; // #336: + the test-runs line
   assert.equal(sha(auditPrompt(input)), before);
   assert.equal(sha(auditPrompt(input, NONE)), before);
 });

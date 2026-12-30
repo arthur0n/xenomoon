@@ -121,15 +121,16 @@ function underRegistryLock(fn) {
 }
 
 /** The registry as { installDir: projectDir|null }, with vanished installs pruned. Any read
- * problem yields {} — an unreadable registry must never break a verb.
- * @returns {Record<string, string|null>} */
-export function readRegistry() {
+ * problem yields {} — an unreadable registry must never break a verb. `repair: false` (the
+ * health check's --read-only) leaves the file as it is: the vanished installs are only left out.
+ * @param {{ repair?: boolean }} [opts] @returns {Record<string, string|null>} */
+export function readRegistry({ repair = true } = {}) {
   const first = loadLive();
   if (!first) return {};
   // Self-heal: rewrite only when entries actually disappeared, so reads stay side-effect-free
   // and lock-free in the common case. The rewrite reads again under the lock, so a registration
   // made meanwhile is kept; a read-only home never turns into a visible failure.
-  if (!first.pruned) return first.live;
+  if (!first.pruned || !repair) return first.live;
   const healed = underRegistryLock(() => {
     const again = loadLive();
     if (again?.pruned) writeRegistry(again.live);
@@ -139,13 +140,14 @@ export function readRegistry() {
 }
 
 /** Persist the map (best-effort — a read-only home is a silent no-op). No lock: callers hold it.
- * @param {Record<string, string|null>} installs */
+ * @param {Record<string, string|null>} installs @returns {boolean} whether it was written */
 function writeRegistry(installs) {
   try {
     mkdirSync(path.dirname(REGISTRY_FILE), { recursive: true });
     writeFileSync(REGISTRY_FILE, JSON.stringify({ version: 1, installs }, null, 2) + "\n");
+    return true;
   } catch {
-    /* unwritable home — resolution still works from cwd */
+    return false; /* unwritable home — resolution still works from cwd */
   }
 }
 
@@ -166,16 +168,19 @@ export function registryValue(old, hasProjects, projectDir = null) {
 /** Record (or refresh) an install. Called by doctor, which `npm run install-project` (new.js)
  * runs as its last step. The value follows `registryValue`. Reads, prunes and writes under one
  * lock (#87), so two installs registering at once both stay listed; best-effort, never throws.
- * @param {string} installDir @param {string|null} [projectDir] legacy, see registryValue */
+ * Returns whether the file was written (false: not an install, no lock, or not writable).
+ * @param {string} installDir @param {string|null} [projectDir] legacy, see registryValue
+ * @returns {boolean} */
 export function registerInstall(installDir, projectDir = null) {
   const install = path.resolve(installDir);
-  if (!isInstallDir(install)) return;
+  if (!isInstallDir(install)) return false;
   const hasProjects = projectsOf(install).length > 0;
-  underRegistryLock(() => {
+  const written = underRegistryLock(() => {
     const installs = loadLive()?.live ?? {};
     installs[install] = registryValue(installs[install], hasProjects, projectDir);
-    writeRegistry(installs);
+    return writeRegistry(installs);
   });
+  return written === true;
 }
 
 /**

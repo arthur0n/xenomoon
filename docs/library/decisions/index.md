@@ -29,3 +29,5 @@
 - [A session row is named by a small Claude call](313-a-session-row-is-named-by-a-small-claude-call.md) — A recent-sessions row is named only by a small Claude call over the session's newest messages, never by a message of the chat or by Claude Code's own title.
 - [A weekly finding is shown once](326-a-weekly-finding-is-shown-once.md) — A weekly finding counts as shown when its card is on the board, and it is never put on a card again, ticked or not.
 - [One writer per board](326-one-writer-per-board.md) — Only a project's own server writes its board; the hub hands it a card through a local request and keeps the card until the server takes it.
+- [A health-check line says only what it looked at](343-a-health-check-line-says-only-what-it-looked-at.md) — Every line of the health check reports something it really looked at; when it cannot tell, it says "could not check" and why, and a line with nothing behind it is removed.
+- [The health check can run without writing](343-the-health-check-can-run-without-writing.md) — The health check has a read-only run (--read-only) that prints the same lines and writes nothing, and a proof on real projects uses it.

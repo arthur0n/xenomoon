@@ -1,175 +1,398 @@
-// The test-workers row of `npm run doctor` (#336, "Test runs share one machine"): lists the test
-// configs and test scripts of a project that set no worker cap, in every package of every repo of
-// a workspace. It only warns, never blocks, and prints nothing when all are capped.
-// A text read, not a run: it can miss a cap from an imported config or an environment variable,
-// and a capped part can hide an uncapped one. The warning says so.
-import { readFileSync } from "node:fs";
+// The test-workers row of `npm run doctor` (#336, #343, "Test runs share one machine"). Per test
+// command of every package of every repo of a project, the limit it really runs with: the
+// variable in front, else its option, else its config file (doctor-test-workers.config.js reads
+// the file). Every default config file is read too, used or not. Over 4 or no limit warns; it never
+// blocks. What a text read cannot settle is "could not check", with the reason.
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { loadWorkspace, cwdGitEnv } from "../../lib/workspace.js";
 import { runGit } from "../../lib/git-identity.facts.js";
 import { TEST_WORKERS, CAP_FROM_CORES } from "../../lib/test-workers.js";
 import { parseJSON } from "../../lib/json.js";
 import { maskSource } from "./check-plugin-paths.js";
+import { jestConfigLimit, vitestConfigLimit } from "./doctor-test-workers.config.js";
+import { unchecked } from "./doctor-row.js";
 
-/** A Vitest or Jest config file. */
-const RUNNER_CONFIG = /(?:^|\/)(?:vitest|jest)\.(?:config|workspace)\.[cm]?[jt]s$/;
-/** A Vite config: a test config only when it holds a `test:` block. */
+/** @typedef {import("./doctor-test-workers.config.js").Limit} Limit */
+/** @typedef {{ uncapped: string[], unknown: string[] }} Findings */
+/** @typedef {{ listFiles?: (dir: string) => string[] | null }} FindDeps */
+
+/** A Vitest or Jest config file by its default name. */
+const VITEST_CONFIG = /(?:^|\/)vitest\.(?:config|workspace)\.[cm]?[jt]s$/;
+const JEST_CONFIG = /(?:^|\/)jest\.config\.(?:[cm]?[jt]s|json)$/;
+/** A Vite config: Vitest reads it when there is no vitest config. */
 const VITE_CONFIG = /(?:^|\/)vite\.config\.[cm]?[jt]s$/;
 /** A node --test (or tsx --test) call. */
 const NODE_TEST = /\b(?:node|tsx)\b[^&|;]*\s--test\b/;
-/** A vitest or jest call. */
-const RUNNER_CALL = /\b(?:vitest|jest)\b/;
+const VITEST_CALL = /(?:^|[\s/])vitest(?:\s|$)/;
+const JEST_CALL = /(?:^|[\s/])jest(?:\s|$)/;
 
-/** The tracked files of the repo at `dir` (git ls-files), or [] when it is no git repo.
- * @param {string} dir @returns {string[]} */
+/** The tracked files of the repo at `dir` (git ls-files), or null when they cannot be read.
+ * @param {string} dir @returns {string[] | null} */
 function gitFiles(dir) {
   const r = runGit("git", ["ls-files", "-z"], { cwd: dir, env: cwdGitEnv() });
-  return r.status === 0 ? r.stdout.split("\0").filter(Boolean) : [];
+  return r.status === 0 ? r.stdout.split("\0").filter(Boolean) : null;
 }
 
-/** Whether a whole worker-count token is a cap: a whole number from 1 to TEST_WORKERS, so
- * "25", "25%" and "50%" are not. @param {string} token */
-const isCap = (token) => /^\d+$/.test(token) && Number(token) >= 1 && Number(token) <= TEST_WORKERS;
-
-/** Whether a config's source caps its workers: `maxWorkers`, or Vitest's pool options
- * `poolOptions.forks.maxForks` / `poolOptions.threads.maxThreads`, set to a whole number ≤ 4, or one
- * worker (`fileParallelism: false`). Comments and strings are blanked first, so a cap only in a
- * comment and `"50%"` count as no cap. @param {string} src @returns {boolean} */
-export function configHasCap(src) {
-  const { masked } = maskSource(src);
-  if (/\bfileParallelism\s*:\s*false\b/.test(masked)) return true;
-  return [...masked.matchAll(/\b(?:maxWorkers|maxForks|maxThreads)\s*:\s*([^\s,}\]]+)/g)].some(
-    (m) => isCap(m[1] ?? ""),
-  );
-}
-
-/** Whether a script line caps the workers itself. A node --test call is capped by a
- * `--test-concurrency` value ≤ 4, or by a helper that prints the flag (`$(node …test-concurrency…)`).
- * @param {string} line @returns {boolean} */
-function scriptHasCap(line) {
-  if (NODE_TEST.test(line)) {
-    const flag = /--test-concurrency(?:=|\s+)(\S+)/.exec(line);
-    if (flag) return isCap(flag[1] ?? "");
-    return /\$\([^)]*test-concurrency[^)]*\)/.test(line);
-  }
-  if (/--runInBand\b|(?:^|\s)-i(?:\s|$)/.test(line)) return true;
-  const m = /--max-?[wW]orkers(?:=|\s+)(\S+)/.exec(line);
-  return Boolean(m && isCap(m[1] ?? ""));
-}
-
-/** @param {string} file @returns {string} */
+/** @param {string} file @returns {string | null} */
 function read(file) {
   try {
     return readFileSync(file, "utf8");
-  } catch {
-    return "";
-  }
-}
-
-/** The test configs among `files` (Vitest or Jest configs, a Vite config with a `test:` block),
- * each with whether it caps its workers. @param {string} repoDir @param {string[]} files
- * @returns {{ file: string, capped: boolean }[]} */
-function testConfigs(repoDir, files) {
-  return files.flatMap((f) => {
-    const isRunner = RUNNER_CONFIG.test(f);
-    if (!isRunner && !VITE_CONFIG.test(f)) return [];
-    const src = read(path.join(repoDir, f));
-    if (!isRunner && !/\btest\s*:/.test(maskSource(src).masked)) return [];
-    return [{ file: f, capped: configHasCap(src) }];
-  });
-}
-
-/** A package.json, or null when it cannot be parsed.
- * @param {string} file @returns {{ scripts?: Record<string, unknown>, jest?: unknown } | null} */
-function readPackage(file) {
-  try {
-    return /** @type {{ scripts?: Record<string, unknown>, jest?: unknown }} */ (
-      parseJSON(read(file) || "{}")
-    );
   } catch {
     return null;
   }
 }
 
-/** What has no cap in one package of a repo. @param {string} repoDir @param {string} pkgDir the
- * package's folder, relative to the repo ("" = its top) @param {string[]} files the repo's tracked
- * files @param {string} label how the repo is named in the output ("" = the project itself)
- * @returns {string[]} */
-function packageFindings(repoDir, pkgDir, files, label) {
+/** A worker count given as text: a whole number, NaN for anything else ("50%").
+ * @param {string} text @returns {Limit} */
+function countOf(text) {
+  if (/^["']?\$/.test(text)) return { kind: "unknown", why: `the limit is a variable (${text})` };
+  const bare = text.replace(/^["']|["']$/g, "");
+  return { kind: "value", n: /^\d+$/.test(bare) ? Number(bare) : NaN, text: bare };
+}
+
+/** The value of `--name=value` / `--name value` in a command, or null. @param {string} cmd
+ * @param {string} names a regex alternation @returns {string | null} */
+function optionValue(cmd, names) {
+  let last = null;
+  for (const m of cmd.matchAll(new RegExp(String.raw`(?:^|\s)(?:${names})(?:=|\s+)(\S+)`, "g")))
+    last = m[1] ?? null;
+  return last;
+}
+
+/** The Vitest major version a package runs: its installed copy, else the range in its manifest
+ * or the repo's. Null when none can be read. @param {string} repoDir @param {string} pkgDir */
+function vitestMajor(repoDir, pkgDir) {
+  const dirs = [path.join(repoDir, pkgDir), repoDir];
+  for (const dir of dirs) {
+    const v = installedMajor(dir);
+    if (v !== null) return v;
+  }
+  for (const dir of dirs) {
+    const v = rangeMajor(dir);
+    if (v !== null) return v;
+  }
+  return null;
+}
+
+/** The major version of the Vitest installed in `dir`, or null. @param {string} dir */
+function installedMajor(dir) {
+  const text = read(path.join(dir, "node_modules", "vitest", "package.json"));
+  const v = text ? /** @type {{ version?: string } | null} */ (safeJSON(text))?.version : null;
+  const m = v ? /^\d+/.exec(v) : null;
+  return m ? Number(m[0]) : null;
+}
+
+/** The major version in the vitest range of `dir`'s package.json, or null. @param {string} dir */
+function rangeMajor(dir) {
+  const pkg = /** @type {Record<string, Record<string, string> | undefined> | null} */ (safeJSON(read(path.join(dir, "package.json")) ?? "")); // prettier-ignore
+  const range = pkg?.devDependencies?.vitest ?? pkg?.dependencies?.vitest;
+  const m = range ? /\d+/.exec(range) : null;
+  return m ? Number(m[0]) : null;
+}
+
+/** @param {string} text @returns {unknown} */
+function safeJSON(text) {
+  try {
+    return parseJSON(text);
+  } catch {
+    return null;
+  }
+}
+
+/** @typedef {{ repoDir: string, pkgDir: string, files: string[], major: number | null,
+ *   pkg: Record<string, unknown> }} PkgCtx */
+
+/** The limit of a config file of the package (relative to the repo), or why it cannot be read.
+ * @param {PkgCtx} ctx @param {string} rel @param {"vitest" | "jest"} runner @returns {Limit & { pool?: string }} */
+function fileLimit(ctx, rel, runner) {
+  const src = read(path.join(ctx.repoDir, rel));
+  if (src === null) return { kind: "unknown", why: `the config file ${rel} is missing` };
+  if (/vitest\.workspace\./.test(rel)) return { kind: "unknown", why: "several projects inside" };
+  return runner === "vitest" ? vitestConfigLimit(src, ctx.major) : jestConfigLimit(src);
+}
+
+/** The default config files of the package, in the runner's order. @param {PkgCtx} ctx */
+function defaults(ctx) {
+  const here = ctx.files.filter((f) => path.posix.dirname(f) === (ctx.pkgDir || "."));
+  const vite = here.filter((f) => VITE_CONFIG.test(f) && /\btest\s*:/.test(maskSource(read(path.join(ctx.repoDir, f)) ?? "").masked)); // prettier-ignore
+  return {
+    vitest: [...here.filter((f) => VITEST_CONFIG.test(f)), ...vite],
+    jest: here.filter((f) => JEST_CONFIG.test(f)),
+  };
+}
+
+/** The config a runner call uses: its --config, else the first default (null = none).
+ * @param {PkgCtx} ctx @param {string} cmd @param {"vitest" | "jest"} runner */
+function configOf(ctx, cmd, runner) {
+  const named = optionValue(cmd, "--config|-c");
+  if (named) return path.posix.normalize(path.posix.join(ctx.pkgDir || ".", named));
+  return defaults(ctx)[runner][0] ?? null;
+}
+
+/** The Vitest variable that sets the limit for this version and pool, or null when none is set.
+ * @param {Record<string, string>} env @param {number | null} major @param {string} pool @returns {Limit | null} */
+function vitestEnv(env, major, pool) {
+  const names = Object.keys(env).filter((k) => /^VITEST_MAX_(?:WORKERS|FORKS|THREADS)$/.test(k));
+  if (!names.length) return null;
+  if (major === null) return { kind: "unknown", why: "the Vitest version could not be read, so its variable is unknown" }; // prettier-ignore
+  const name = major >= 4 ? "VITEST_MAX_WORKERS" : /threads/i.test(pool) ? "VITEST_MAX_THREADS" : "VITEST_MAX_FORKS"; // prettier-ignore
+  return name in env ? countOf(env[name] ?? "") : null;
+}
+
+/** The limit a vitest call's own options set, or null. @param {string} cmd @param {number | null} major
+ * @param {string} pool @returns {Limit | null} */
+function vitestOption(cmd, major, pool) {
+  if (/(?:^|\s)--project\b/.test(cmd)) return { kind: "unknown", why: "several projects inside" };
+  if (/--no-file-parallelism\b|--fileParallelism(?:=|\s+)false\b/.test(cmd))
+    return { kind: "value", n: 1, text: "--no-file-parallelism" };
+  const poolFlag = /--poolOptions\.(?:forks|threads)\./.test(cmd);
+  if (poolFlag && major === null)
+    return { kind: "unknown", why: "the Vitest version could not be read, and pool options count only up to Vitest 3" }; // prettier-ignore
+  if (poolFlag && major !== null && major <= 3) {
+    const threads = /threads/i.test(pool);
+    if (
+      new RegExp(
+        `--poolOptions\\.${threads ? "threads\\.singleThread" : "forks\\.singleFork"}\\b`,
+      ).test(cmd)
+    )
+      // prettier-ignore
+      return { kind: "value", n: 1, text: threads ? "singleThread" : "singleFork" };
+    const v = optionValue(cmd, threads ? String.raw`--poolOptions\.threads\.maxThreads` : String.raw`--poolOptions\.forks\.maxForks`); // prettier-ignore
+    if (v) return countOf(v);
+  }
+  const v = optionValue(cmd, "--max-?[wW]orkers");
+  return v ? countOf(v) : null;
+}
+
+/** The limit a jest call's own options set, or null. @param {string} cmd @returns {Limit | null} */
+function jestOption(cmd) {
+  if (/(?:^|\s)--(?:selectProjects|projects)\b/.test(cmd))
+    return { kind: "unknown", why: "several projects inside" };
+  if (/--runInBand\b|(?:^|\s)-i(?:\s|$)/.test(cmd)) return { kind: "value", n: 1, text: "--runInBand" }; // prettier-ignore
+  const v = optionValue(cmd, "--max-?[wW]orkers|-w");
+  return v ? countOf(v) : null;
+}
+
+/** @typedef {{ limit: Limit, file?: string }} CommandLimit file: the config the limit came from */
+
+/** The variables set in front of a command, and the command. @param {string} segment */
+function envOf(segment) {
+  const m = /^\s*(?:(?:cross-env|env)\s+)?((?:[A-Z_][A-Z0-9_]*=\S*\s+)*)([\s\S]*)$/.exec(segment);
+  /** @type {Record<string, string>} */
+  const env = {};
+  for (const kv of (m?.[1] ?? "").trim().split(/\s+/).filter(Boolean))
+    env[kv.slice(0, kv.indexOf("="))] = kv.slice(kv.indexOf("=") + 1);
+  return { env, cmd: m?.[2] ?? segment };
+}
+
+/** A node --test call's limit: its --test-concurrency, or the skill's core-count script.
+ * @param {string} cmd @returns {Limit} */
+function nodeTestLimit(cmd) {
+  const flag = optionValue(cmd, "--test-concurrency");
+  if (flag) return countOf(flag);
+  if (/\$\([^)]*test-concurrency[^)]*\)/.test(cmd))
+    return { kind: "value", n: TEST_WORKERS, text: "the core-count script" };
+  return { kind: "none" };
+}
+
+/** A vitest call's limit from the variable in front, else its option; null when neither sets
+ * one. The pool is the option's, else the file's, else the version's default.
+ * @param {PkgCtx} ctx @param {string} cmd @param {Record<string, string>} env
+ * @param {Limit & { pool?: string }} fromFile @returns {Limit | null} */
+function vitestCommand(ctx, cmd, env, fromFile) {
+  const fallback = ctx.major !== null && ctx.major < 2 ? "threads" : "forks";
+  const pool = optionValue(cmd, "--pool") ?? fromFile.pool ?? fallback;
+  return vitestEnv(env, ctx.major, pool) ?? vitestOption(cmd, ctx.major, pool);
+}
+
+/** The limit one test command runs with, or null when it runs no tests.
+ * @param {PkgCtx} ctx @param {string} segment @returns {CommandLimit | null} */
+function commandLimit(ctx, segment) {
+  const { env, cmd } = envOf(segment);
+  if (NODE_TEST.test(cmd)) return { limit: nodeTestLimit(cmd) };
+  const runner = VITEST_CALL.test(cmd) ? "vitest" : JEST_CALL.test(cmd) ? "jest" : null;
+  if (!runner) return null;
+  const file = configOf(ctx, cmd, runner);
+  /** @type {Limit & { pool?: string }} */
+  const fromFile = file ? fileLimit(ctx, file, runner) : jestKey(ctx, runner);
+  const fromCommand = runner === "vitest" ? vitestCommand(ctx, cmd, env, fromFile) : jestOption(cmd); // prettier-ignore
+  if (fromCommand) return { limit: fromCommand };
+  if (file) return { limit: fromFile, file };
+  // The package.json `jest` key is the file: its own line covers it.
+  return runner === "jest" && hasJestKey(ctx) ? { limit: fromFile, file: JEST_KEY } : { limit: fromFile }; // prettier-ignore
+}
+
+/** How the package.json `jest` key is marked as the file a command uses. */
+const JEST_KEY = "package.json#jest";
+
+/** @param {PkgCtx} ctx */
+const hasJestKey = (ctx) => Boolean(ctx.pkg.jest && typeof ctx.pkg.jest === "object");
+
+/** The `jest` key of package.json as a limit (none when absent). @param {PkgCtx} ctx
+ * @param {"vitest" | "jest"} runner @returns {Limit} */
+function jestKey(ctx, runner) {
+  if (runner !== "jest" || !hasJestKey(ctx)) return { kind: "none" };
+  return jestConfigLimit(JSON.stringify(ctx.pkg.jest));
+}
+
+/** Whether a limit is a cap: a whole number from 1 to TEST_WORKERS. @param {Limit} l */
+const capped = (l) =>
+  l.kind === "value" && Number.isInteger(l.n) && l.n >= 1 && l.n <= TEST_WORKERS;
+
+/** Add one finding. @param {Findings} out @param {string} where @param {Limit} limit */
+function note(out, where, limit) {
+  if (limit.kind === "unknown") out.unknown.push(`${where} (${limit.why})`);
+  else if (!capped(limit)) out.uncapped.push(where);
+}
+
+/** What one package runs with. @param {PkgCtx} ctx @param {string} label @param {Findings} out */
+function packageFindings(ctx, label, out) {
   const at = (/** @type {string} */ f) => (label ? `${label}/${f}` : f);
-  const configs = testConfigs(
-    repoDir,
-    files.filter((f) => path.posix.dirname(f) === (pkgDir || ".")),
-  );
-  const out = configs.filter((c) => !c.capped).map((c) => at(c.file));
-  const pkgFile = pkgDir ? `${pkgDir}/package.json` : "package.json";
-  const pkg = readPackage(path.join(repoDir, pkgFile));
-  if (!pkg) return out;
-  const jest = jestCapped(pkg.jest);
-  if (jest === false) out.push(at(`${pkgFile} (jest)`));
-  const hasConfig = configs.length > 0 || jest !== null;
-  for (const name of uncappedScripts(pkg.scripts ?? {}, hasConfig))
-    out.push(at(`${pkgFile} script "${name}"`));
-  return out;
+  /** @type {Set<string>} */
+  const seen = new Set();
+  const d = defaults(ctx);
+  for (const [runner, files] of /** @type {const} */ ([
+    ["vitest", d.vitest],
+    ["jest", d.jest],
+  ]))
+    for (const f of files) {
+      seen.add(f);
+      note(out, at(f), fileLimit(ctx, f, runner));
+    }
+  const pkgFile = ctx.pkgDir ? `${ctx.pkgDir}/package.json` : "package.json";
+  if (hasJestKey(ctx)) {
+    seen.add(JEST_KEY);
+    note(out, at(`${pkgFile} (jest)`), jestKey(ctx, "jest"));
+  }
+  const scripts = /** @type {Record<string, unknown>} */ (ctx.pkg.scripts ?? {});
+  for (const [name, value] of Object.entries(scripts)) {
+    if (typeof value !== "string") continue;
+    const where = at(`${pkgFile} script "${name}"`);
+    const runs = scriptFindings(ctx, value, { where, at, seen, out });
+    if (!runs && startsByProgram(name, value))
+      note(out, where, { kind: "unknown", why: "a program file starts the tests" });
+  }
 }
 
-/** Whether a package.json `jest` key caps its workers; null when there is no such key.
- * @param {unknown} jest @returns {boolean | null} */
-function jestCapped(jest) {
-  if (!jest || typeof jest !== "object") return null;
-  const workers = "maxWorkers" in jest ? jest.maxWorkers : null;
-  return typeof workers === "number" && isCap(String(workers));
+/** Note what each test command of one script runs with; returns whether any runs tests.
+ * A command's limit from a config file is noted once, under that file.
+ * @param {PkgCtx} ctx @param {string} value
+ * @param {{ where: string, at: (f: string) => string, seen: Set<string>, out: Findings }} into */
+function scriptFindings(ctx, value, { where, at, seen, out }) {
+  let moved = false;
+  let runs = false;
+  for (const seg of value.split(/\s*(?:&&|\|\||;|\|)\s*/)) {
+    if (/^\s*cd\s/.test(seg)) moved = true;
+    const forwarded = forwardedLimit(ctx, seg);
+    if (forwarded) {
+      runs = true;
+      note(out, where, forwarded);
+      continue;
+    }
+    const r = commandLimit(ctx, seg);
+    if (!r) continue;
+    runs = true;
+    if (moved) note(out, where, { kind: "unknown", why: "the command changes folder first" });
+    else if (!r.file) note(out, where, r.limit);
+    else if (!seen.has(r.file)) {
+      seen.add(r.file);
+      note(out, at(r.file), r.limit);
+    }
+  }
+  return runs;
 }
 
-/** The names of the test scripts with no cap: a node --test call, or a vitest or jest call in a
- * package with no test config of its own. @param {Record<string, unknown>} scripts
- * @param {boolean} hasConfig @returns {string[]} */
-function uncappedScripts(scripts, hasConfig) {
-  return Object.entries(scripts)
-    .filter(([, value]) => {
-      if (typeof value !== "string") return false;
-      const runs = NODE_TEST.test(value) || (RUNNER_CALL.test(value) && !hasConfig);
-      return runs && !scriptHasCap(value);
-    })
-    .map(([name]) => name);
+/** The script a command calls with forwarded arguments (`npm test -- …`, `pnpm run x -- …`),
+ * and those arguments; null for any other command. @param {string} seg */
+function forwardOf(seg) {
+  const m = /^\s*(?:npm|pnpm|yarn|bun)\s+(?:run(?:-script)?\s+)?([\w:.-]+)\s+--(?:\s+([\s\S]*))?$/.exec(seg); // prettier-ignore
+  return m ? { name: m[1] ?? "", args: m[2] ?? "" } : null;
 }
 
-/** Every test config and test script with no worker cap in the project at `projectDir`: each repo
- * of its workspace (`.xenomoon/workspace.json`), else the folder itself; each package.json of a
- * repo is one package. A broken workspace list reads the folder itself; a folder that is no git
- * repo gives nothing. `listFiles` is git ls-files by default (tests give their own).
- * @param {string} projectDir @param {{ listFiles?: (dir: string) => string[] }} [opts]
- * @returns {string[]} */
-export function uncappedTestConfigs(projectDir, { listFiles = gitFiles } = {}) {
+/** Whether a script runs tests by the check's own rule: a vitest, jest or node --test command,
+ * or (when `hops` is left) a forward to a script that does. @param {PkgCtx} ctx
+ * @param {unknown} value @param {number} hops @returns {boolean} */
+function isTestScript(ctx, value, hops) {
+  if (typeof value !== "string") return false;
+  const scripts = /** @type {Record<string, unknown>} */ (ctx.pkg.scripts ?? {});
+  return value.split(/\s*(?:&&|\|\||;|\|)\s*/).some((seg) => {
+    const { cmd } = envOf(seg);
+    if (NODE_TEST.test(cmd) || VITEST_CALL.test(cmd) || JEST_CALL.test(cmd)) return true;
+    const f = hops > 0 ? forwardOf(seg) : null;
+    return f !== null && isTestScript(ctx, scripts[f.name], hops - 1);
+  });
+}
+
+/** A command that forwards arguments to a test script (one forward deep): a worker option
+ * among them is judged by the number rule; without one the other script's limit is not
+ * followed, so it is could-not-check. Null for any other command, also a forward to a script
+ * that runs no tests. @param {PkgCtx} ctx @param {string} seg @returns {Limit | null} */
+function forwardedLimit(ctx, seg) {
+  const m = forwardOf(seg);
+  const scripts = /** @type {Record<string, unknown>} */ (ctx.pkg.scripts ?? {});
+  if (!m || !isTestScript(ctx, scripts[m.name], 1)) return null;
+  const args = m.args;
+  if (/--runInBand\b|(?:^|\s)-i(?:\s|$)|--no-file-parallelism\b/.test(args))
+    return { kind: "value", n: 1, text: "one worker" };
+  const v = optionValue(args, "--max-?[wW]orkers|-w|--test-concurrency");
+  return v ? countOf(v) : { kind: "unknown", why: `it forwards arguments to ${m.name}` }; // prettier-ignore
+}
+
+/** A test script that runs a program file and names no other script: the tests it starts are
+ * not followed. @param {string} name @param {string} value */
+const startsByProgram = (name, value) =>
+  /^test(?:$|:)/.test(name) &&
+  !/\b(?:npm|pnpm|yarn|bun)\s+(?:run\s+)?\S/.test(value) &&
+  /\b(?:node|tsx)\s+\S+\.[cm]?[jt]s\b/.test(value);
+
+/** Every test command and test config with no cap, or that cannot be read, in the project at
+ * `projectDir`: each repo of its repo list (`.xenomoon/workspace.json`), else the folder itself;
+ * each package.json of a repo is one package. `listFiles` is git ls-files by default.
+ * @param {string} projectDir @param {FindDeps} [deps] @returns {Findings} */
+export function testWorkerFindings(projectDir, { listFiles = gitFiles } = {}) {
+  /** @type {Findings} */
+  const out = { uncapped: [], unknown: [] };
   /** @type {{ dir: string, label: string }[]} */
   let repos = [{ dir: projectDir, label: "" }];
   try {
     const ws = loadWorkspace(projectDir);
     if (ws) repos = ws.repos.map((r) => ({ dir: r.dir, label: r.path }));
-  } catch {
-    /* a broken workspace list: read the folder itself */
+  } catch (e) {
+    out.unknown.push(`the repo list .xenomoon/workspace.json (${e instanceof Error ? e.message : String(e)})`); // prettier-ignore
+    return out;
   }
-  return repos.flatMap(({ dir, label }) => {
-    const files = listFiles(dir);
-    const pkgDirs = files
-      .filter((f) => path.posix.basename(f) === "package.json")
-      .map((f) => (path.posix.dirname(f) === "." ? "" : path.posix.dirname(f)));
-    return pkgDirs.flatMap((p) => packageFindings(dir, p, files, label));
-  });
+  for (const { dir, label } of repos) {
+    const files = existsSync(dir) ? listFiles(dir) : null;
+    if (!files) {
+      out.unknown.push(`${label || "the project"} (its file list could not be read: no git repo)`);
+      continue;
+    }
+    for (const f of files.filter((x) => path.posix.basename(x) === "package.json")) {
+      const pkgDir = path.posix.dirname(f) === "." ? "" : path.posix.dirname(f);
+      const pkg = /** @type {Record<string, unknown> | null} */ (safeJSON(read(path.join(dir, f)) ?? "")); // prettier-ignore
+      if (!pkg) {
+        out.unknown.push(`${label ? `${label}/` : ""}${f} (it could not be read)`);
+        continue;
+      }
+      packageFindings({ repoDir: dir, pkgDir, files, major: vitestMajor(dir, pkgDir), pkg }, label, out); // prettier-ignore
+    }
+  }
+  return out;
 }
 
-/** The doctor row: a warning naming what has no cap, or none when nothing is uncapped.
- * @param {string[]} uncapped @returns {{ ok: boolean, hard: boolean, label: string }[]} */
-export function testWorkersRows(uncapped) {
-  if (!uncapped.length) return [];
-  return [
-    {
+/** The doctor rows: a warning naming what has no cap, and a "could not check" row naming what
+ * a text read cannot settle. None when everything is capped.
+ * @param {Findings} f @returns {import("./doctor-row.js").Row[]} */
+export function testWorkersRows(f) {
+  /** @type {import("./doctor-row.js").Row[]} */
+  const rows = [];
+  if (f.uncapped.length)
+    rows.push({
       ok: false,
       hard: false,
-      label:
-        `test workers: no cap of ${TEST_WORKERS} from ${CAP_FROM_CORES} cores up in ${uncapped.join(", ")} ` +
-        "(the test-runs skill holds the rule). A text read: it can miss a cap from an imported " +
-        "config or an environment variable, and a capped part can hide an uncapped one.",
-    },
-  ];
+      label: `test workers: no cap of ${TEST_WORKERS} from ${CAP_FROM_CORES} cores up in ${f.uncapped.join(", ")} (the test-runs skill holds the rule)`, // prettier-ignore
+    });
+  if (f.unknown.length) rows.push(unchecked("test workers", f.unknown.join("; ")));
+  return rows;
 }

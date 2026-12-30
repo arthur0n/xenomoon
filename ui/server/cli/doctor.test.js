@@ -17,7 +17,7 @@ test("no project named, no GAME_DIR, no domain: exit 1, the refusal, the names, 
   const lib = path.join(install, "ui", "lib");
   mkdirSync(cli, { recursive: true });
   mkdirSync(lib, { recursive: true });
-  for (const f of ["doctor.js", "doctor-target.js", "profiles.js"])
+  for (const f of ["doctor.js", "doctor-target.js", "profiles.js", "doctor-row.js"])
     copyFileSync(path.join(here, f), path.join(cli, f));
   for (const f of ["json.js", "port.js"])
     copyFileSync(path.join(here, "..", "..", "lib", f), path.join(lib, f));

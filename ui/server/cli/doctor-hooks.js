@@ -13,7 +13,33 @@ import { frameworkPluginDir } from "../core/plugin-dirs.js";
 import { SESSION_SETTINGS_JSON } from "../core/session-settings.js";
 
 /** @typedef {{ ok: boolean, hard: boolean, label: string }} Row */
-/** @typedef {{ hook: string, rel: string[] }} HookModule rel: path under the framework root */
+/** @typedef {{ hook: string, rel: string[], base?: string, existsOnly?: boolean }} HookModule
+ * rel: path under the framework root (or under `base`, for a shell hook's own relative path);
+ * existsOnly: a shell hook runs the file as a program, so it is looked for, never imported */
+
+/** A framework file a shell hook names: `$(dirname "$0")/../../ui/…` (from the hooks folder) or
+ * `$FRAMEWORK_DIR/ui/…`. */
+const SHELL_REF =
+  /(\.\.\/\.\.\/|\$\{?(?:FRAMEWORK_DIR|FRAMEWORK_ROOT)\}?\/)(ui\/[\w./-]+\.m?js)\b/g;
+
+/** Framework files the shell hooks name, once each, outside comment lines. `hooksDir` is where
+ * they run from: their `../../` paths start there.
+ * @param {{ file: string, src: string }[]} hooks @param {string} hooksDir @returns {HookModule[]} */
+export function shellModules(hooks, hooksDir) {
+  /** @type {Map<string, HookModule>} */
+  const seen = new Map();
+  for (const h of hooks) {
+    const text = h.src.replace(/^\s*#.*$/gm, "");
+    for (const m of text.matchAll(SHELL_REF)) {
+      const rel = (m[2] ?? "").split("/");
+      const relative = m[1] === "../../";
+      const key = `${relative ? "rel" : "root"}:${rel.join("/")}`;
+      if (!seen.has(key))
+        seen.set(key, { hook: h.file, rel, existsOnly: true, ...(relative ? { base: path.join(hooksDir, "..", "..") } : {}) }); // prettier-ignore
+    }
+  }
+  return [...seen.values()];
+}
 
 const CHAIN = String.raw`((?:"[\w.-]+"\s*,\s*)*"[\w.-]+\.js")`;
 const DIRECT = new RegExp(String.raw`import\(\s*path\.join\(\s*[^"]*?,\s*${CHAIN}\s*\)`, "g");
@@ -59,10 +85,11 @@ export function hookModules(hooks) {
   return [...seen.values()];
 }
 
-/** The hook sources of a plugin tree. @param {string} hooksDir */
-function readHooks(hooksDir) {
+/** The hook sources of a plugin tree with one suffix. @param {string} hooksDir
+ * @param {string} [suffix] */
+function readHooks(hooksDir, suffix = ".mjs") {
   return readdirSync(hooksDir)
-    .filter((f) => f.endsWith(".mjs"))
+    .filter((f) => f.endsWith(suffix))
     .map((file) => ({ file, src: readFileSync(path.join(hooksDir, file), "utf8") }));
 }
 
@@ -103,12 +130,13 @@ export async function moduleRows(root, mods, load = hookImport) {
   /** @type {Row[]} */
   const bad = [];
   for (const m of mods) {
-    const file = path.join(root, ...m.rel);
+    const file = path.join(m.base ?? root, ...m.rel);
     const rel = m.rel.join("/");
     if (!existsSync(file)) {
-      bad.push({ ok: false, hard: true, label: `hook module missing: ${rel} (imported by plugin hooks/${m.hook}) — that hook cannot run` }); // prettier-ignore
+      bad.push({ ok: false, hard: true, label: `hook module missing: ${rel} (${m.existsOnly ? "named" : "imported"} by plugin hooks/${m.hook}) — that hook cannot run` }); // prettier-ignore
       continue;
     }
+    if (m.existsOnly) continue;
     try {
       await load(file);
     } catch (e) {
@@ -159,7 +187,10 @@ export async function hookRows(frameworkDir, home) {
   if (typeof hookRoot !== "string" || !path.isAbsolute(hookRoot))
     return [{ ok: false, hard: true, label: `hooks resolve the framework root to ${JSON.stringify(hookRoot)}, which is not an absolute path — the hooks cannot import framework modules through it; reinstall the plugin from this install` }, ...marketplaceRows(home)]; // prettier-ignore
   const root = rootRow(hookRoot, frameworkDir);
-  const mods = await moduleRows(hookRoot, hookModules(readHooks(hooksDir)));
+  const mods = await moduleRows(hookRoot, [
+    ...hookModules(readHooks(hooksDir)),
+    ...shellModules(readHooks(hooksDir, ".sh"), hooksDir),
+  ]);
   return [root, ...mods, ...marketplaceRows(home)];
 }
 
@@ -169,15 +200,19 @@ const shellPath = (p) => (/\s/.test(p) ? shq(p) : p);
 /** The terminal route doctor prints on success (#146): Claude Code started with the framework
  * plugin and the project's domain plugin, with the session's settings (no Co-Authored-By line,
  * #161; session-settings.js). `domain` null: the project has no domain, so the
- * framework plugin alone, and the text says so.
+ * framework plugin alone, and the text says so. `domainPluginDir` null: the pack has no plugin
+ * folder (the caller looked), so the framework plugin alone, and the text says so.
  * @param {string} frameworkPluginDir
- * @param {{ name: string, domainPluginDir: string } | null} domain @returns {string[]} */
+ * @param {{ name: string, domainPluginDir: string | null } | null} domain @returns {string[]} */
 export function terminalRoute(frameworkPluginDir, domain) {
-  const dirs = [frameworkPluginDir, ...(domain ? [domain.domainPluginDir] : [])];
+  const packDir = domain?.domainPluginDir ?? null;
+  const dirs = [frameworkPluginDir, ...(packDir ? [packDir] : [])];
   return [
-    domain
+    domain && packDir
       ? `  Terminal use: start Claude Code with the framework plugin and the ${domain.name} domain plugin —`
-      : "  Terminal use: the domain is not set for this project, so only the framework plugin loads —",
+      : domain
+        ? `  Terminal use: the ${domain.name} domain has no plugin folder, so only the framework plugin loads —`
+        : "  Terminal use: the domain is not set for this project, so only the framework plugin loads —",
     `    claude --settings ${shq(SESSION_SETTINGS_JSON)} ${dirs.map((d) => `--plugin-dir ${shellPath(d)}`).join(" ")}`,
     "  (The web UI loads the plugins automatically — no install needed.)",
   ];

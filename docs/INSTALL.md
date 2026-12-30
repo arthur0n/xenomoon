@@ -66,6 +66,12 @@ started and stopped from the hub, not one by one. Inside the install folder, nam
 same way: `npm run doctor -- --project=<name>` or `npm run doctor -- <project folder>`; plain
 `npm run doctor` with no project checks nothing and lists the project names.
 
+Each `doctor` line says only what it looked at. Marks: `✓` ok, `✗` hard fail, `—` warning,
+`?` could not check (with the reason; it never fails the check).
+Add `--read-only` (`xenomoon doctor --read-only`) for the same lines with nothing written:
+no project file, framework folder, install list, login or helper setting.
+A check that would write is not run, and its line says so.
+
 ## The per-project install
 
 Deterministic per-project install, including into existing projects, never scaffolding over your code. The binding is a committed lock, read literally; a conflicting override is **refused**, not silently applied.

@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { testTempDir } from "../../lib/test-temp-dir.js";
-import { issuekitRow, isWorkspaceTop } from "./doctor-issuekit.js";
+import { isOtherCopy, issuekitRow, isWorkspaceTop, workspaceRepos } from "./doctor-issuekit.js";
 
 const IK = "/fw/ui/server/cli/issuekit.js";
 const TOP = "the top folder needs no init; each repo is set up on its own";
@@ -65,4 +65,42 @@ test("only a folder whose own repo list loads is a top folder; a broken list is 
   assert.equal(isWorkspaceTop(path.join(dir, "alpha-app")), false);
   writeFileSync(list, "{ not json");
   assert.equal(isWorkspaceTop(dir), false);
+});
+
+test("the install's own copies (the CLI and the plugin's bin wrapper) are no other copy", () => {
+  const own = [IK, "/fw/plugin/bin/issuekit"];
+  assert.equal(isOtherCopy("/fw/plugin/bin/issuekit", own), false);
+  assert.equal(isOtherCopy(IK, own), false);
+  assert.equal(isOtherCopy("/other/ik", own), true);
+  assert.equal(isOtherCopy(null, own), false);
+});
+
+test("a top folder names each repo found or not, and a broken repo file or repo list", () => {
+  const dir = realpathSync(testTempDir("xm-doc-ik-repos-"));
+  const repos = ["x", "y", "z"].map((name) => ({ name, path: name, remote: `git@github.com:acme/${name}.git` })); // prettier-ignore
+  for (const r of repos) mkdirSync(path.join(dir, r.path, ".git"), { recursive: true });
+  writeFileSync(path.join(dir, "x", ".issuekit.json"), "{}");
+  writeFileSync(path.join(dir, "z", ".issuekit.json"), "{ broken");
+  mkdirSync(path.join(dir, ".xenomoon"));
+  writeFileSync(
+    path.join(dir, ".xenomoon", "workspace.json"),
+    JSON.stringify({ version: 1, repos }),
+  );
+  const ws = workspaceRepos(dir);
+  assert.ok(ws && "repos" in ws);
+  const row = issuekitRow({ ...BASE, workspaceTop: true, repos: ws.repos });
+  assert.equal(row.ok, false);
+  assert.match(row.label, /: x bound, y has no \.issuekit\.json, z: \.issuekit\.json is broken \(/);
+  assert.match(row.label, /init` in y$/);
+  assert.equal(issuekitRow({ ...BASE, workspaceTop: true, repos: [{ path: "x", bound: true }] }).ok, true); // prettier-ignore
+  writeFileSync(path.join(dir, ".xenomoon", "workspace.json"), "{ nope");
+  const broken = workspaceRepos(dir);
+  assert.ok(broken && "listError" in broken);
+  assert.match(
+    issuekitRow({ ...BASE, listError: broken.listError }).label,
+    /repo list .* is broken/,
+  );
+  const badConfig = issuekitRow({ ...BASE, config: "/p/alpha/.issuekit.json", configError: "bad JSON" }); // prettier-ignore
+  assert.equal(badConfig.ok, false);
+  assert.match(badConfig.label, /\.issuekit\.json is broken \(bad JSON\)/);
 });

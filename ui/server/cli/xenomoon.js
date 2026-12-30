@@ -32,6 +32,7 @@ import { readRegistry, resolveInstall } from "./install-registry.js";
 import { projectsOf, projectsOfInstalls, readProfiles } from "./profiles.js";
 import { PROJECT_VERBS, projectTarget } from "./project-target.js";
 import { shq } from "../../lib/shell.js";
+import { readOnlyFlag } from "./doctor-row.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url)); // ui/server/cli
 const OWN_ROOT = path.join(here, "..", "..", ".."); // the install this linked CLI ships inside
@@ -56,7 +57,12 @@ const ROOT_VERBS = ["doctor", "start", "up", "stop", "restart", "update", "promo
  * `npm link` is precisely the bug the registry exists to eliminate.
  * @returns {import("./install-registry.js").Resolution & { root: string }} */
 function targetRoot() {
-  const r = resolveInstall(process.cwd(), OWN_ROOT, override);
+  // `doctor --read-only` writes nothing from the first step: the install list is read without
+  // repairing it (#343). The flag reader is doctor's own (a misspelt form was refused above).
+  const flag = verb === "doctor" ? readOnlyFlag(rest) : { readOnly: false };
+  const readOnly = "readOnly" in flag && flag.readOnly;
+  const deps = readOnly ? { registry: () => readRegistry({ repair: false }) } : {};
+  const r = resolveInstall(process.cwd(), OWN_ROOT, override, deps);
   if (!r.root) {
     if (r.how.startsWith("ambiguous:")) {
       // One project folder listed by several installs: `how` already names the folder.
@@ -82,6 +88,12 @@ function targetRoot() {
   return /** @type {import("./install-registry.js").Resolution & { root: string }} */ (r);
 }
 
+// A misspelt read-only option stops before any install is resolved (#343).
+const doctorFlag = verb === "doctor" ? readOnlyFlag(rest) : null;
+if (doctorFlag && "refuse" in doctorFlag) {
+  console.error(doctorFlag.refuse);
+  process.exit(2);
+}
 const resolution = ROOT_VERBS.includes(verb ?? "") ? targetRoot() : null;
 const ROOT = resolution?.root ?? OWN_ROOT;
 

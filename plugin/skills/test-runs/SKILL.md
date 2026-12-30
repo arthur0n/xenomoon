@@ -85,4 +85,12 @@ and in three shuffled orders.
 
 - The review refuses a new or edited test config with no cap.
 - The health check (`npm run doctor`) warns on a project with no cap. It never blocks.
-  It reads text, so it can miss a cap from an imported config or an environment variable.
+- It reads each test command: the variable in front, then its option, then its config file.
+- In a file only the runner's own options count, and the last value wins.
+  The core-count form above counts.
+- Vitest up to 3: a pool option (`maxForks`, `maxThreads`) wins over `maxWorkers`.
+  From Vitest 4 pool options are ignored.
+- A default config file no command uses is read too.
+- What a text read cannot settle is "could not check", with the reason:
+  a limit imported or set under a condition, several projects in one config,
+  a missing file, a file list or Vitest version that cannot be read.

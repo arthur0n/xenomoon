@@ -10,6 +10,7 @@ import {
   marketplaceRows,
   moduleRows,
   rootRow,
+  shellModules,
   terminalRoute,
 } from "./doctor-hooks.js";
 
@@ -140,6 +141,41 @@ test("terminalRoute without a domain prints the framework plugin only and says s
     `    claude --settings '{"attribution":{"commit":""}}' --plugin-dir /x/plugin`,
   );
   assert.match(lines[0] ?? "", /domain is not set/);
+});
+
+test("terminalRoute: a pack with no plugin folder names only the framework plugin and says so", () => {
+  const lines = terminalRoute("/x/plugin", { name: "framework", domainPluginDir: null });
+  assert.equal(
+    lines[1],
+    `    claude --settings '{"attribution":{"commit":""}}' --plugin-dir /x/plugin`,
+  );
+  assert.match(lines[0] ?? "", /the framework domain has no plugin folder/);
+});
+
+test("shell hooks are read: a framework file they name is looked for, a missing one is a hard row", async () => {
+  await inTemp(async (fw) => {
+    const hooksDir = path.join(fw, "plugin", "hooks");
+    const src = [
+      '# node "$(dirname "$0")/../../ui/lib/commented.js"',
+      'node "$(dirname "$0")/../../ui/lib/route.js"',
+      'node "$FRAMEWORK_DIR/ui/server/cli/run.js"',
+      'node "$(dirname "$0")/../../ui/lib/route.js"',
+    ].join("\n");
+    const mods = shellModules([{ file: "a.sh", src }], hooksDir);
+    assert.deepEqual(mods.map((m) => m.rel.join("/")), ["ui/lib/route.js", "ui/server/cli/run.js"]); // prettier-ignore
+    mkdirSync(path.join(fw, "ui", "lib"), { recursive: true });
+    mkdirSync(path.join(fw, "ui", "server", "cli"), { recursive: true });
+    writeFileSync(path.join(fw, "ui", "server", "cli", "run.js"), "throw new Error('ran');\n");
+    const rows = await moduleRows(fw, mods);
+    assert.equal(rows.length, 1);
+    assert.match(
+      rows[0]?.label ?? "",
+      /missing: ui\/lib\/route\.js \(named by plugin hooks\/a\.sh\)/,
+    );
+    writeFileSync(path.join(fw, "ui", "lib", "route.js"), "");
+    const ok = await moduleRows(fw, mods);
+    assert.ok(ok[0]?.ok, "a file a shell hook runs is looked for, never imported");
+  });
 });
 
 test("hookModules: a loader that is defined but never called adds no module", () => {

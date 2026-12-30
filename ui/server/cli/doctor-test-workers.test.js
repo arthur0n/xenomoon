@@ -1,12 +1,14 @@
-// The test-workers row of doctor (#336): warns on a test config with no worker cap, silent on a
-// capped one, never blocks. Temp projects only; the file list is given, except in the git cases.
+// The test-workers row of doctor (#336, #343): per test command, the variable in front, then its
+// option, then its file; warns on no cap, silent on a cap, "could not check" with the reason,
+// never blocks. Temp projects only; the file list is given, except in the git cases.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import path from "node:path";
 import { testTempDir } from "../../lib/test-temp-dir.js";
-import { configHasCap, testWorkersRows, uncappedTestConfigs } from "./doctor-test-workers.js";
+import { testWorkersRows, testWorkerFindings } from "./doctor-test-workers.js";
+import { jestConfigLimit, vitestConfigLimit } from "./doctor-test-workers.config.js";
 
 const CAP = `import { availableParallelism } from "node:os";
 export default defineConfig({
@@ -28,103 +30,169 @@ function project(dir, files) {
   return Object.keys(files);
 }
 
+/** The findings of a one-repo project made of `files`. @param {string} name
+ * @param {Record<string, string>} files */
+function findings(name, files) {
+  const dir = testTempDir(name);
+  const list = project(dir, files);
+  return testWorkerFindings(dir, { listFiles: () => list });
+}
+
+/** A Vitest config whose test block holds `body`. @param {string} body */
+const vitest = (body) => `export default defineConfig({ test: { ${body} } });`;
+
 test("a project with no cap: its config and its node --test script are named", () => {
-  const dir = testTempDir("tw-nocap-");
-  const files = project(dir, {
+  const found = findings("tw-nocap-", {
     "package.json": JSON.stringify({ scripts: { test: "vitest run", unit: "node --test a.test.js" } }), // prettier-ignore
     "vitest.config.js": NO_CAP,
   });
-  const found = uncappedTestConfigs(dir, { listFiles: () => files });
-  assert.deepEqual(found, ["vitest.config.js", 'package.json script "unit"']);
+  assert.deepEqual(found, { uncapped: ["vitest.config.js", 'package.json script "unit"'], unknown: [] }); // prettier-ignore
   const rows = testWorkersRows(found);
   assert.equal(rows.length, 1);
   assert.equal(rows[0]?.ok, false);
   assert.equal(rows[0]?.hard, false, "a warning, never a block");
   assert.match(rows[0]?.label ?? "", /no cap of 4 from 8 cores up in vitest\.config\.js/);
-  assert.match(rows[0]?.label ?? "", /can miss a cap from an imported config or an environment variable/); // prettier-ignore
 });
 
 test("a capped project: nothing found, no row", () => {
-  const dir = testTempDir("tw-capped-");
-  const files = project(dir, {
+  const found = findings("tw-capped-", {
     "package.json": JSON.stringify({ scripts: { test: "vitest run", unit: "node --test $(node scripts/test-concurrency.js) a.test.js" } }), // prettier-ignore
     "vitest.config.js": CAP,
   });
-  const found = uncappedTestConfigs(dir, { listFiles: () => files });
-  assert.deepEqual(found, []);
+  assert.deepEqual(found, { uncapped: [], unknown: [] });
   assert.deepEqual(testWorkersRows(found), []);
 });
 
-test("50%, a cap only in a comment, or 6 workers is no cap; one worker is", () => {
-  assert.equal(configHasCap(`export default { maxWorkers: "50%" };`), false);
-  assert.equal(configHasCap(`export default { /* maxWorkers: 4 */ };`), false);
-  assert.equal(configHasCap(`export default { maxWorkers: 6 };`), false);
-  assert.equal(configHasCap(`export default { maxWorkers: 2 };`), true);
-  assert.equal(configHasCap(`export default { test: { fileParallelism: false } };`), true);
-  assert.equal(configHasCap(`export default { maxWorkers: 25 };`), false, "the whole number");
+test("a file: only whole numbers up to 4 cap; comments, 50% and 25 do not; one worker does", () => {
+  const n = (/** @type {string} */ body) => vitestConfigLimit(vitest(body), 4);
+  assert.equal(Number.isNaN(/** @type {{ n: number }} */ (n(`maxWorkers: "50%"`)).n), true);
+  assert.deepEqual(n(`/* maxWorkers: 4 */`), { kind: "none", pool: "forks" });
+  assert.equal(/** @type {{ n: number }} */ (n(`maxWorkers: 2`)).n, 2);
+  assert.equal(/** @type {{ n: number }} */ (n(`maxWorkers: 25`)).n, 25);
+  assert.equal(/** @type {{ n: number }} */ (n(`fileParallelism: false`)).n, 1);
+  assert.equal(/** @type {{ n: number }} */ (vitestConfigLimit(CAP, 4)).n, 4, "the skill's core-count form"); // prettier-ignore
 });
 
-test("Vitest pool options cap with the same number rule", () => {
-  const forks = (/** @type {string} */ n) =>
-    `export default { test: { poolOptions: { forks: { maxForks: ${n} } } } };`;
-  assert.equal(configHasCap(forks("4")), true);
-  assert.equal(configHasCap(forks("12")), false);
-  assert.equal(configHasCap(`export default { test: { poolOptions: { threads: { maxThreads: 2 } } } };`), true); // prettier-ignore
+test("a file: a quoted key counts, the last value wins, a key outside `test` does not", () => {
+  assert.equal(/** @type {{ n: number }} */ (vitestConfigLimit(`export default { test: { "maxWorkers": 2 } };`, 4)).n, 2); // prettier-ignore
+  assert.equal(/** @type {{ n: number }} */ (jestConfigLimit(`{ "maxWorkers": 3 }`)).n, 3);
+  assert.equal(/** @type {{ n: number }} */ (vitestConfigLimit(vitest(`maxWorkers: 2, maxWorkers: 8`), 4)).n, 8); // prettier-ignore
+  assert.equal(vitestConfigLimit(`export default { maxWorkers: 2, test: { environment: "node" } };`, 4).kind, "none"); // prettier-ignore
 });
 
-test("scripts: a flag value over 4 or a percentage is no cap; a helper that prints the flag is", () => {
-  const dir = testTempDir("tw-scripts-");
+test("a file: only the runner's own level counts; a place that cannot be followed is could-not-check", () => {
+  const n = (/** @type {import("./doctor-test-workers.config.js").Limit} */ l) => (l.kind === "value" ? l.n : l.kind); // prettier-ignore
+  assert.equal(n(vitestConfigLimit(vitest(`globals: { maxWorkers: 2 }, maxWorkers: 8`), 4)), 8);
+  assert.equal(n(vitestConfigLimit(vitest(`env: { maxWorkers: 2 }`), 4)), "none");
+  assert.equal(n(jestConfigLimit(`module.exports = { maxWorkers: 8, globals: { maxWorkers: 2 } };`)), 8); // prettier-ignore
+  assert.equal(n(jestConfigLimit(`const helper = { maxWorkers: 2 };\nmodule.exports = { testEnvironment: "node" };`)), "none"); // prettier-ignore
+  const named = jestConfigLimit(`const config = { maxWorkers: 2 };\nmodule.exports = config;`);
+  assert.equal(n(named), "unknown");
+  assert.match(String(/** @type {{ why?: string }} */ (named).why), /exported config is config, which cannot be followed/); // prettier-ignore
+  assert.equal(n(jestConfigLimit(`export default defineConfig({ maxWorkers: 3 });`)), 3);
+  assert.equal(n(vitestConfigLimit(vitest(`other: { poolOptions: { forks: { maxForks: 2 } } }, poolOptions: { forks: { maxForks: 8 } }`), 3)), 8); // prettier-ignore
+  const lost = vitestConfigLimit(vitest(`...pick({ maxWorkers: 2 })`), 4);
+  assert.equal(lost.kind, "unknown");
+  assert.match(String(/** @type {{ why?: string }} */ (lost).why), /cannot be followed/);
+});
+
+test("a script that forwards arguments: a worker option among them is judged, else could-not-check", () => {
   const scripts = {
-    a: "node --test --test-concurrency=8 a.test.js",
-    b: "node --test --test-concurrency=4 a.test.js",
-    c: "node --test $(node scripts/test-concurrency.js) a.test.js",
-    d: "jest --maxWorkers=25%",
-    e: "jest --maxWorkers=2",
-    f: "jest --maxWorkers 25",
+    test: "vitest run --maxWorkers=2",
+    unit: "jest --maxWorkers=2",
+    a: "npm test -- --maxWorkers=8",
+    b: "pnpm run unit -- --maxWorkers=2",
+    c: "npm run unit -- a.test.js",
+    d: "yarn run unit -- -i",
+    build: "vite build",
+    bundle: "npm run build -- --x",
+    missing: "npm run nowhere -- --x",
   };
-  const files = project(dir, { "package.json": JSON.stringify({ scripts }) });
-  assert.deepEqual(uncappedTestConfigs(dir, { listFiles: () => files }), [
-    'package.json script "a"',
-    'package.json script "d"',
-    'package.json script "f"',
-  ]);
+  const found = findings("tw-fwd-", { "package.json": JSON.stringify({ scripts }) });
+  assert.deepEqual(found.uncapped, ['package.json script "a"']);
+  assert.deepEqual(found.unknown, ['package.json script "c" (it forwards arguments to unit)']);
 });
 
-test("jest: a jest key with no cap is named; a script with --runInBand is capped", () => {
-  const dir = testTempDir("tw-jest-");
-  const files = project(dir, {
+test("a file: a conditional, computed or borrowed limit and several projects are could-not-check", () => {
+  const why = (/** @type {string} */ src) => {
+    const l = vitestConfigLimit(src, 4);
+    return l.kind === "unknown" ? l.why : `not unknown: ${l.kind}`;
+  };
+  assert.match(why(vitest(`...(process.env.CI ? { maxWorkers: 2 } : {})`)), /only under a condition/); // prettier-ignore
+  assert.match(why(vitest(`maxWorkers: workers`)), /computed/);
+  assert.match(why(vitest(`projects: ["a", "b"]`)), /several projects inside/);
+  assert.match(why(`export default mergeConfig(base, defineConfig({ test: {} }));`), /another file/); // prettier-ignore
+  assert.match(String(/** @type {{ why?: string }} */ (jestConfigLimit(`module.exports = { projects: ["a"] };`)).why), /several projects/); // prettier-ignore
+});
+
+test("Vitest by version: up to 3 the pool option wins over maxWorkers; from 4 it is ignored", () => {
+  const src = vitest(`maxWorkers: 2, poolOptions: { forks: { maxForks: 8 } }`);
+  assert.equal(/** @type {{ n: number }} */ (vitestConfigLimit(src, 3)).n, 8);
+  assert.equal(/** @type {{ n: number }} */ (vitestConfigLimit(src, 4)).n, 2);
+  assert.equal(vitestConfigLimit(src, null).kind, "unknown", "the version could not be read");
+  const threads = vitest(`pool: "threads", poolOptions: { threads: { maxThreads: 2 }, forks: { maxForks: 9 } }`); // prettier-ignore
+  assert.equal(/** @type {{ n: number }} */ (vitestConfigLimit(threads, 3)).n, 2);
+});
+
+test("a command: the variable in front wins over the option, the option over the file", () => {
+  const pkg = (/** @type {Record<string, string>} */ scripts, vitestVersion = "4.1.12") =>
+    JSON.stringify({ devDependencies: { vitest: vitestVersion }, scripts });
+  const cfg = { "cfg/v.js": vitest("maxWorkers: 2") };
+  const uncappedCfg = { "cfg/v.js": vitest("maxWorkers: 9") };
+  assert.deepEqual(findings("tw-env-", { "package.json": pkg({ t: "VITEST_MAX_WORKERS=8 vitest run -c cfg/v.js" }), ...cfg }).uncapped, ['package.json script "t"']); // prettier-ignore
+  assert.deepEqual(findings("tw-env3-", { "package.json": pkg({ t: "VITEST_MAX_FORKS=2 vitest run -c cfg/v.js" }, "^3.2.7"), ...uncappedCfg }).uncapped, []); // prettier-ignore
+  assert.deepEqual(findings("tw-opt-", { "package.json": pkg({ t: "vitest run --maxWorkers=2 --config cfg/v.js" }), ...uncappedCfg }).uncapped, []); // prettier-ignore
+  assert.deepEqual(findings("tw-file-", { "package.json": pkg({ t: "vitest run --config cfg/v.js" }), ...uncappedCfg }).uncapped, ["cfg/v.js"]); // prettier-ignore
+});
+
+test("a command: jest options, a missing file, a folder change and a program file", () => {
+  const scripts = {
+    a: "jest -i",
+    b: "jest --maxWorkers=25%",
+    c: "vitest run -i --config nowhere.js",
+    d: "cd sub && vitest run",
+    test: "node scripts/run-tests.js",
+  };
+  const found = findings("tw-cmd-", { "package.json": JSON.stringify({ scripts }) });
+  assert.deepEqual(found.uncapped, ['package.json script "b"']);
+  assert.deepEqual(found.unknown, [
+    "nowhere.js (the config file nowhere.js is missing)",
+    'package.json script "d" (the command changes folder first)',
+    'package.json script "test" (a program file starts the tests)',
+  ]);
+  const rows = testWorkersRows(found);
+  assert.equal(rows[1]?.unknown, true);
+  assert.match(rows[1]?.label ?? "", /^could not check test workers: nowhere\.js/);
+});
+
+test("jest: a jest key with no cap is named; a jest.config.json with a cap is not", () => {
+  const found = findings("tw-jest-", {
     "package.json": JSON.stringify({ jest: { testEnvironment: "node" }, scripts: { test: "jest" } }), // prettier-ignore
     "pkg/b/package.json": JSON.stringify({ scripts: { test: "jest --runInBand", t2: "jest" } }),
+    "pkg/b/jest.config.json": JSON.stringify({ maxWorkers: 2 }),
   });
-  assert.deepEqual(uncappedTestConfigs(dir, { listFiles: () => files }), [
-    "package.json (jest)",
-    'pkg/b/package.json script "t2"',
-  ]);
+  assert.deepEqual(found, { uncapped: ["package.json (jest)"], unknown: [] });
 });
 
-test("a workspace: every repo is read and named; a vite config without a test block is no test config", () => {
+test("a workspace: every repo is read and named; a broken list or a repo with no file list is could-not-check", () => {
   const dir = testTempDir("tw-ws-");
-  project(dir, {
-    ".xenomoon/workspace.json": JSON.stringify({ version: 1, repos: [ { name: "x", path: "x" }, { name: "y", path: "y" } ] }), // prettier-ignore
-  });
-  /** @type {Record<string, string[]>} */
+  const list = path.join(dir, ".xenomoon", "workspace.json");
+  project(dir, { ".xenomoon/workspace.json": JSON.stringify({ version: 1, repos: [ { name: "x", path: "x" }, { name: "y", path: "y" } ] }) }); // prettier-ignore
+  /** @type {Record<string, string[] | null>} */
   const lists = {
-    [path.join(dir, "x")]: project(path.join(dir, "x"), {
-      "package.json": "{}",
-      "vite.config.js": "export default { plugins: [] };",
-      "vitest.config.ts": CAP,
-    }),
-    [path.join(dir, "y")]: project(path.join(dir, "y"), {
-      "package.json": "{}",
-      "vite.config.js": NO_CAP,
-    }),
+    [path.join(dir, "x")]: project(path.join(dir, "x"), { "package.json": "{}", "vite.config.js": "export default { plugins: [] };", "vitest.config.ts": CAP }), // prettier-ignore
+    [path.join(dir, "y")]: project(path.join(dir, "y"), { "package.json": "{}", "vite.config.js": NO_CAP }), // prettier-ignore
   };
-  const found = uncappedTestConfigs(dir, { listFiles: (d) => lists[d] ?? [] });
-  assert.deepEqual(found, ["y/vite.config.js"]);
+  const listFiles = (/** @type {string} */ d) => lists[d] ?? null;
+  assert.deepEqual(testWorkerFindings(dir, { listFiles }), { uncapped: ["y/vite.config.js"], unknown: [] }); // prettier-ignore
+  lists[path.join(dir, "y")] = null;
+  assert.match(testWorkerFindings(dir, { listFiles }).unknown[0] ?? "", /^y \(its file list could not be read/); // prettier-ignore
+  writeFileSync(list, "{ not json");
+  assert.match(testWorkerFindings(dir, { listFiles }).unknown[0] ?? "", /^the repo list \.xenomoon\/workspace\.json/); // prettier-ignore
 });
 
-test("git: a folder that is no repo gives nothing; a repo is read from its tracked files", () => {
-  assert.deepEqual(uncappedTestConfigs(testTempDir("tw-nogit-")), []);
+test("git: a folder that is no repo is could-not-check; a repo is read from its tracked files", () => {
+  assert.equal(testWorkerFindings(testTempDir("tw-nogit-")).unknown.length, 1);
   const dir = testTempDir("tw-git-");
   project(dir, { "package.json": "{}", "vitest.config.js": NO_CAP, "jest.config.js": NO_CAP });
   const env = { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" };
@@ -133,5 +201,5 @@ test("git: a folder that is no repo gives nothing; a repo is read from its track
     ["add", "package.json", "vitest.config.js"],
   ])
     assert.equal(spawnSync("git", args, { cwd: dir, env }).status, 0);
-  assert.deepEqual(uncappedTestConfigs(dir), ["vitest.config.js"], "untracked jest.config.js unseen"); // prettier-ignore
+  assert.deepEqual(testWorkerFindings(dir), { uncapped: ["vitest.config.js"], unknown: [] }, "untracked jest.config.js unseen"); // prettier-ignore
 });

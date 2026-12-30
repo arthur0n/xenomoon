@@ -49,7 +49,7 @@ import { checkKimi } from "../integrations/kimi/kimi-check.js";
  * @property {AgentInstall} [install] - first-time install steps (collapsible in the portal)
  * @property {() => import("../../lib/types.js").AgentPublicDescriptor["status"]} publicConfig - secret-free saved config (existing xPublicConfig)
  * @property {(patch: object) => ({ ok: true } | { error: string })} saveConfig - existing saveXConfig
- * @property {(body: Record<string, string | undefined>) => object | Promise<object>} check - readiness probe; `body` carries typed-but-unsaved field values
+ * @property {(body: Record<string, string | undefined>, opts?: { readOnly?: boolean }) => object | Promise<object>} check - readiness probe; `body` carries typed-but-unsaved field values; `readOnly` (the health check's --read-only) writes nothing and starts nothing that writes: what it leaves out is named in the verdict's `unchecked`
  * @property {{ script: string, extraArgs: string[], manual: string | null }} [setup] - npm setup script for POST /api/agents/:id/setup
  * @property {{ state: () => Promise<import("../integrations/hermes/hermes-login.js").LoginState> }} [auth] - login state for POST /api/agents/:id/auth: `state` reads the login and gives the login command to show; nothing is spawned to log in
  */
@@ -127,14 +127,18 @@ export const AGENT_REGISTRY = [
     publicConfig: hermesPublicConfig,
     saveConfig: (patch) =>
       saveHermesConfig(/** @type {import("../core/config.js").HermesConfig} */ (patch)),
-    check: (body) => {
+    check: (body, { readOnly = false } = {}) => {
       // Probe the URL/key typed in the panel (test BEFORE saving); blank → saved value.
       const saved = getHermesConfig();
-      return checkHermes({
-        apiUrl: typedOr(body.apiUrl, saved.apiUrl),
-        apiKey: typedOr(body.apiKey, saved.apiKey),
-        profile: saved.profile,
-      });
+      return checkHermes(
+        {
+          apiUrl: typedOr(body.apiUrl, saved.apiUrl),
+          apiKey: typedOr(body.apiKey, saved.apiKey),
+          profile: saved.profile,
+        },
+        undefined,
+        { readOnly },
+      );
     },
     setup: {
       script: "hermes:setup",
@@ -174,7 +178,8 @@ export const AGENT_REGISTRY = [
     publicConfig: codexPublicConfig,
     saveConfig: (patch) =>
       saveCodexConfig(/** @type {import("../core/config.js").CodexConfig} */ (patch)),
-    check: () => checkCodex(),
+    // A read-only run keeps the cost basis unsaved (checkCodex writes it to .xenomoon.json).
+    check: (_body, { readOnly = false } = {}) => checkCodex(undefined, { persist: !readOnly }),
     setup: { script: "codex:setup", extraArgs: ["--yes"], manual: null },
   },
   {
@@ -201,7 +206,7 @@ export const AGENT_REGISTRY = [
     publicConfig: kimiPublicConfig,
     saveConfig: (patch) =>
       saveKimiConfig(/** @type {import("../core/config.js").KimiConfig} */ (patch)),
-    check: () => checkKimi(),
+    check: (_body, { readOnly = false } = {}) => checkKimi(undefined, { readOnly }),
     setup: {
       script: "kimi:setup",
       extraArgs: [],

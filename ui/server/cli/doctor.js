@@ -7,9 +7,16 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { projectsOf } from "./profiles.js";
 import { doctorTarget } from "./doctor-target.js";
+import { readOnlyFlag } from "./doctor-row.js";
 
 const install = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
 const argv = process.argv.slice(2);
+// A misspelt read-only option stops here, before anything is resolved or written (#343).
+const flag = readOnlyFlag(argv);
+if ("refuse" in flag) {
+  console.error(flag.refuse);
+  process.exit(2);
+}
 const target = doctorTarget({
   argv,
   env: process.env,

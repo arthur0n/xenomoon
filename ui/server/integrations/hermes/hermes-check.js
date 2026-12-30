@@ -43,7 +43,33 @@ export { HERMES_CLONE, parseHermesBanner, installedHermesVersion } from "../tool
  *   error?: string,
  *   authMode?: string,
  *   loginState?: import("./hermes-login.js").LoginStateName,
- * }} HermesCheck */
+ *   unchecked?: string[],
+ * }} HermesCheck
+ * `unchecked`: what a read-only probe did not look at, each with its reason. */
+
+/** What a read-only probe leaves out: each starts a Hermes program, which may write. */
+const LOGIN_UNCHECKED =
+  "the Nous login (reading it starts Hermes, which may refresh the login, and a --read-only run writes nothing)";
+const DDGS_UNCHECKED =
+  "the free ddgs search backend (checking it starts Hermes's Python, and a --read-only run writes nothing)";
+
+/** Toolsets that execute on YOUR machine. */
+const MACHINE = ["terminal", "file", "code_execution", "browser", "process"];
+
+/** Hermes's own warnings about a ready gateway, as `npm run hermes:check` prints them: tools
+ * that run on this machine, and a gateway without run_status.
+ * @param {Pick<HermesCheck, "tools" | "caps">} r
+ * @returns {string[]} */
+export function hermesWarnings(r) {
+  /** @type {string[]} */
+  const out = [];
+  const risky = (r.tools ?? []).filter((t) => MACHINE.includes(t));
+  if (risky.length)
+    out.push(`MACHINE ACCESS ENABLED: ${risky.join(", ")} — run on THIS machine. Restrict with \`npm run hermes:setup\`.`); // prettier-ignore
+  if (r.caps && !r.caps.runStatus)
+    out.push("gateway lacks run_status — the Hermes bridge can't read findings; update Hermes.");
+  return out;
+}
 
 const baseOf = (/** @type {string} */ url) => url.replace(/\/+$/, "");
 
@@ -113,9 +139,10 @@ export function ddgsAvailable() {
 /** Which web research backend the profile can actually use right now, resolved the way
  * Hermes does: a credentialed provider (profile .env or the process env), else the free
  * `ddgs` package. `null` backend = research runs will have NO retrieval.
- * @param {string} [profile]
- * @returns {{ backend: string | null, source: string }} */
-export function detectWebBackend(profile) {
+ * `readOnly` skips the ddgs check (it starts Hermes's Python): `backend` null, `unchecked` true.
+ * @param {string} [profile] @param {{ readOnly?: boolean }} [opts]
+ * @returns {{ backend: string | null, source: string, unchecked?: boolean }} */
+export function detectWebBackend(profile, { readOnly = false } = {}) {
   const home = hermesHome(profile ?? getHermesConfig().profile) ?? path.join(homedir(), ".hermes");
   const envFile = path.join(home, ".env");
   const fileEnv = readEnvFile(envFile);
@@ -125,6 +152,7 @@ export function detectWebBackend(profile) {
       if (process.env[key]) return { backend, source: `${key} in the process environment` };
     }
   }
+  if (readOnly) return { backend: null, source: "", unchecked: true };
   if (ddgsAvailable()) return { backend: "ddgs", source: "free ddgs package (search only)" };
   return { backend: null, source: "" };
 }
@@ -205,14 +233,16 @@ function applyPatchVerdict(verdict, base) {
 /** Stamp `webBackend`/`caveat` onto an ok verdict: when the gateway is LOCAL and the web
  * toolset is (or may be) enabled, detect the backend and degrade the verdict if none is
  * usable. Remote gateways are skipped — we can only inspect this machine.
- * @param {HermesCheck} verdict @param {string} base @param {string} [profile] */
-function applyWebVerdict(verdict, base, profile) {
+ * @param {HermesCheck} verdict @param {string} base @param {string} [profile]
+ * @param {boolean} [readOnly] */
+function applyWebVerdict(verdict, base, profile, readOnly = false) {
   const tools = verdict.tools;
   const wantsWeb = !tools || tools.includes("web") || tools.includes("search");
   if (!wantsWeb || !/^https?:\/\/(localhost|127\.0\.0\.1)[:/]/.test(`${base}/`)) return;
-  const web = detectWebBackend(profile);
+  const web = detectWebBackend(profile, { readOnly });
   verdict.webBackend = web.backend;
-  if (!web.backend) verdict.caveat = NO_WEB_BACKEND_CAVEAT;
+  if (web.unchecked) verdict.unchecked = [...(verdict.unchecked ?? []), DDGS_UNCHECKED];
+  else if (!web.backend) verdict.caveat = NO_WEB_BACKEND_CAVEAT;
 }
 
 /** The caveat line for a probe whose gateway is up but whose web toolset has no usable
@@ -288,6 +318,7 @@ export function loginProblem(login) {
  * @typedef {object} CheckDeps
  * @property {typeof fetch} [fetch] - the HTTP client for the gateway probe
  * @property {(profile: string) => Promise<import("./hermes-login.js").LoginState>} [loginState] - the Nous login probe
+ * @property {boolean} [readOnly] - start no Hermes program: the login and the ddgs check are left out, named in `unchecked`
  */
 
 /** Probe a Hermes gateway with `GET /v1/models`; for a gateway on this machine whose profile
@@ -296,8 +327,9 @@ export function loginProblem(login) {
  * @param {{ apiUrl?: string | null, apiKey?: string | null, profile?: string }} cfg
  * @param {number} [timeoutMs] @param {CheckDeps} [deps] @returns {Promise<HermesCheck>} */
 export async function checkHermes(cfg, timeoutMs = 8000, deps = {}) {
-  const verdict = await probeGateway(cfg, timeoutMs, deps.fetch ?? fetch);
+  const verdict = await probeGateway(cfg, timeoutMs, deps.fetch ?? fetch, deps.readOnly);
   if (!verdict.ok || !isLocalGateway(cfg.apiUrl)) return verdict;
+  if (deps.readOnly) return { ...verdict, unchecked: [...(verdict.unchecked ?? []), LOGIN_UNCHECKED] }; // prettier-ignore
   const profile = cfg.profile ?? getHermesConfig().profile;
   const login = await (deps.loginState ?? hermesLoginState)(profile);
   if (login.state === "logged in") return { ...verdict, authMode: "logged in" };
@@ -307,8 +339,9 @@ export async function checkHermes(cfg, timeoutMs = 8000, deps = {}) {
 
 /** The gateway half of the check: `/v1/models`, then toolsets, capabilities and local caveats.
  * @param {{ apiUrl?: string | null, apiKey?: string | null, profile?: string }} cfg
- * @param {number} timeoutMs @param {typeof fetch} fetch @returns {Promise<HermesCheck>} */
-async function probeGateway(cfg, timeoutMs, fetch) {
+ * @param {number} timeoutMs @param {typeof fetch} fetch @param {boolean} [readOnly]
+ * @returns {Promise<HermesCheck>} */
+async function probeGateway(cfg, timeoutMs, fetch, readOnly = false) {
   const apiUrl = cfg.apiUrl ?? null;
   const apiKey = cfg.apiKey ?? null;
   if (!apiUrl) {
@@ -361,7 +394,7 @@ async function probeGateway(cfg, timeoutMs, fetch) {
       tools,
       caps,
     };
-    applyWebVerdict(verdict, base, cfg.profile);
+    applyWebVerdict(verdict, base, cfg.profile, readOnly);
     applyPatchVerdict(verdict, base);
     return verdict;
   } catch (err) {
@@ -404,8 +437,6 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       "Hermes is OFF — enable it in ⚙ Settings or `npm run bind-project-path -- --hermes`.",
     );
   }
-  // Toolsets that execute on YOUR machine — flag loudly if the API path has them.
-  const MACHINE = ["terminal", "file", "code_execution", "browser", "process"];
   checkHermes(cfg)
     .then((r) => {
       if (!r.ok) {
@@ -423,12 +454,13 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       } else if (r.webBackend) {
         console.log(`  ✓ web research backend: ${r.webBackend}`);
       }
+      const warnings = hermesWarnings(r);
       if (r.tools) {
         console.log(`  API-path tools enabled: ${r.tools.join(", ") || "(none)"}`);
-        const risky = r.tools.filter((t) => MACHINE.includes(t));
+        const machine = warnings.find((w) => w.startsWith("MACHINE ACCESS"));
         console.log(
-          risky.length
-            ? `  ⚠ MACHINE ACCESS ENABLED: ${risky.join(", ")} — run on THIS machine. Restrict with \`npm run hermes:setup\`.`
+          machine
+            ? `  ⚠ ${machine}`
             : "  ✓ no machine-access tools (terminal/file/code) on the API path.",
         );
       }

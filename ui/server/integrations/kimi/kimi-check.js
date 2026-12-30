@@ -31,7 +31,13 @@ const AUTH_REQUIRED_CODE = -32000;
  *   acpOk: boolean,
  *   authOk: boolean,
  *   error?: string,
- * }} KimiCheck */
+ *   unchecked?: string[],
+ * }} KimiCheck
+ * `unchecked`: what a read-only probe did not look at, each with its reason. */
+
+/** Why a read-only probe opens no Kimi session. */
+const SESSION_UNCHECKED =
+  "the Kimi login (it is read by opening a Kimi session, which writes Kimi's session files, and a --read-only run writes nothing)";
 
 /** How long the probe waits for the killed child to end before it deletes its scratch dir. */
 const EXIT_WAIT_MS = 2_000;
@@ -105,11 +111,12 @@ export async function probeAcp(timeoutMs, start = startAcpClient) {
  * the portal and the CLI both render. Any nonzero `--version` exit counts as "not found".
  * `readVersion`/`probe` are seams for tests.
  * @param {number} [timeoutMs]
- * @param {{ readVersion?: typeof readToolVersion, probe?: typeof probeAcp }} [deps]
+ * `readOnly` opens no session: the login is left out and named in `unchecked`.
+ * @param {{ readVersion?: typeof readToolVersion, probe?: typeof probeAcp, readOnly?: boolean }} [deps]
  * @returns {Promise<KimiCheck>} */
 export async function checkKimi(
   timeoutMs = 15_000,
-  { readVersion = readToolVersion, probe = probeAcp } = {},
+  { readVersion = readToolVersion, probe = probeAcp, readOnly = false } = {},
 ) {
   const enabled = getKimiConfig().enabled;
   const { status, version } = readVersion("kimi", timeoutMs);
@@ -122,6 +129,17 @@ export async function checkKimi(
       authOk: false,
       error:
         "`kimi` is not on PATH — install kimi-cli (`uv tool install kimi-cli` or `pipx install kimi-cli`), then `kimi login`.",
+    };
+  }
+  if (readOnly) {
+    return {
+      ok: false,
+      enabled,
+      cli: true,
+      version,
+      acpOk: false,
+      authOk: false,
+      unchecked: [SESSION_UNCHECKED],
     };
   }
   const acp = await probe(timeoutMs);

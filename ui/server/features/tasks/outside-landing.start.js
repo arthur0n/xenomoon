@@ -24,6 +24,7 @@ export const SWEEP_EVERY_MS = 5 * 60_000;
  *   startSession: () => ProofTarget,
  *   paused: () => boolean,
  *   git?: AsyncGit,
+ *   gh?: AsyncGit,
  *   buildOutside?: () => boolean,
  *   now?: () => number,
  *   deployed?: (issue: string) => Promise<boolean>,
@@ -76,7 +77,7 @@ export function startOutsideLanding(deps) {
     try {
       // Each client record of an open flow with no comment yet gets one first (#294).
       for (const line of deps.postRecords?.() ?? []) log(line);
-      const check = makeLandingCheckAsync({ projectDir: deps.projectDir, git: deps.git, fetched: new Map() }); // prettier-ignore
+      const check = makeLandingCheckAsync({ projectDir: deps.projectDir, git: deps.git, gh: deps.gh, fetched: new Map() }); // prettier-ignore
       const list = await sweepLandings({
         readTasks: deps.readTasks,
         check,

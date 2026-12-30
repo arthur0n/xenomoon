@@ -51,14 +51,40 @@ export function proofResultOf(body) {
  * none. Throws when the comments cannot be read. @param {string} repo @param {string | number} issue
  * @param {GhText} gh @returns {string | null} */
 export function newestProof(repo, issue, gh) {
-  const pages = json(gh(["api", `repos/${repo}/issues/${num(issue)}/comments`, "--paginate", "--slurp"])); // prettier-ignore
-  if (!Array.isArray(pages)) throw new Error(`gh gave no comment list for ${repo}#${num(issue)}`);
-  /** @type {{ id: bigint, result: string }[]} */
+  const text = gh(["api", `repos/${repo}/issues/${num(issue)}/comments`, "--paginate", "--slurp"]);
+  return proofsIn(text, `${repo}#${num(issue)}`)[0]?.result ?? null;
+}
+
+/** Every proof comment of a comment list as `gh api … --paginate --slurp` gives it (`text`), newest
+ * first (highest comment id): its result and its time, the last edit (`updated_at`, else
+ * `created_at`; "" when GitHub gave neither): a comment edited to its result later counts from
+ * then. Throws when `text` is no comment list (`label` names the issue): a failed read is never
+ * "no proof". @param {string} text @param {string} label
+ * @returns {{ id: bigint, result: string, at: string }[]} */
+export function proofsIn(text, label) {
+  const pages = json(text);
+  if (!Array.isArray(pages)) throw new Error(`gh gave no comment list for ${label}`);
+  /** @type {{ id: bigint, result: string, at: string }[]} */
   const proofs = [];
-  for (const c of /** @type {{ id?: unknown, body?: unknown }[]} */ (pages.flat())) {
+  for (const c of /** @type {{ id?: unknown, body?: unknown, created_at?: unknown, updated_at?: unknown }[]} */ (
+    pages.flat()
+  )) {
     const result = proofResultOf(c?.body);
-    if (result && /^\d+$/.test(String(c.id))) proofs.push({ id: BigInt(String(c.id)), result });
+    const stamp = typeof c?.updated_at === "string" ? c.updated_at : c?.created_at;
+    const at = typeof stamp === "string" ? stamp : "";
+    if (result && /^\d+$/.test(String(c.id))) proofs.push({ id: BigInt(String(c.id)), result, at });
   }
-  proofs.sort((a, b) => (a.id < b.id ? 1 : -1));
-  return proofs[0]?.result ?? null;
+  return proofs.sort((a, b) => (a.id < b.id ? 1 : -1));
+}
+
+/** The newest proof comment that says failed (#340), whatever proof came after it: the one with the
+ * latest time (proofsIn: its last edit), not the highest id; `at` "" when the time of a failed one
+ * cannot be read (the caller reads that as a failed read). null when none. Throws as proofsIn.
+ * @param {string} text @param {string} label @returns {{ at: string } | null} */
+export function newestFailedProof(text, label) {
+  const failed = proofsIn(text, label).filter((p) => p.result === "failed");
+  if (!failed.length) return null;
+  if (failed.some((p) => !Number.isFinite(Date.parse(p.at)))) return { at: "" };
+  const latest = failed.reduce((a, b) => (Date.parse(b.at) > Date.parse(a.at) ? b : a));
+  return { at: latest.at };
 }

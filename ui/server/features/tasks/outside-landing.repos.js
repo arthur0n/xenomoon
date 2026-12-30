@@ -17,8 +17,9 @@ import { citesSteps, emptyFacts } from "./publish-check.repos.js";
 /** The reads of one repo, handed in by outside-landing.js: its landings on main (null: failed) and
  * its GitHub code repo and issue form (code null: unknown).
  * @typedef {{ landings: (repo: string) => GitSteps<TimedLanding[] | null>, codeOf: (repo: string) => GitSteps<{ code: string | null, form: RefForm }> }} RepoReads */
-/** One repo's answer: landed (its commit), pending (why not yet), or nothing to do with the issue.
- * @typedef {{ landed: OutsideLanding } | { pending: string } | { none: true }} RepoAnswer */
+/** One repo's answer: landed (its commit and that commit's time; a merged PR's merge time),
+ * pending (why not yet), or nothing to do with the issue.
+ * @typedef {{ landed: OutsideLanding, time: string } | { pending: string } | { none: true }} RepoAnswer */
 
 /** Thrown inside citingPr's gh to ask for an answer not read yet. */
 const NEED = Symbol("need");
@@ -96,9 +97,9 @@ function* repoAnswer(reads, repo, issue, landAfter, inHome) {
   const found = yield* reads.landings(repo);
   if (!found) return null;
   const best = found.sort((a, b) => Date.parse(b.time) - Date.parse(a.time))[0];
-  if (best) return { landed: { repo, ref: best.ref, sha: best.sha } };
+  if (best) return { landed: { repo, ref: best.ref, sha: best.sha }, time: best.time };
   if (pr && commitLands({ cited: [issue], time: pr.mergedAt ?? "" }, issue, landAfter))
-    return { landed: { repo, ref: "main", sha: pr.mergeCommit } };
+    return { landed: { repo, ref: "main", sha: pr.mergeCommit }, time: pr.mergedAt ?? "" };
   const branch = yield* branchSteps(repo, issue, form, inHome);
   if (branch === null) return null;
   return branch ? { pending: `branch ${branch} in ${repo} is not merged` } : { none: true };
@@ -110,11 +111,14 @@ function* repoAnswer(reads, repo, issue, landAfter, inHome) {
  * issue's home alone, where `(#N)` and `fix/N-…` name repo key `x#N` too.
  * @param {RepoReads} reads @param {string[]} repos @param {string} issue
  * @param {string | undefined} landAfter @param {boolean} [inHome]
- * @returns {GitSteps<{ ready: true, outside: OutsideLanding[] } | { ready: false, missing: string }>}
+ * `time`: the oldest time of the landed repos' commits (#340).
+ * @returns {GitSteps<{ ready: true, outside: OutsideLanding[], time: string } | { ready: false, missing: string }>}
  */
 export function* allReposSteps(reads, repos, issue, landAfter, inHome = false) {
   /** @type {OutsideLanding[]} */
   const landed = [];
+  /** @type {string[]} */
+  const times = [];
   /** @type {string[]} */
   const pending = [];
   /** @type {string[]} */
@@ -127,8 +131,10 @@ export function* allReposSteps(reads, repos, issue, landAfter, inHome = false) {
       a = null;
     }
     if (!a) failed.push(repo);
-    else if ("landed" in a) landed.push(a.landed);
-    else if ("pending" in a) pending.push(a.pending);
+    else if ("landed" in a) {
+      landed.push(a.landed);
+      times.push(a.time);
+    } else if ("pending" in a) pending.push(a.pending);
   }
   if (failed.length)
     return { ready: false, missing: `git or GitHub could not be read in ${failed.join(", ")}; tried again at the next sweep` }; // prettier-ignore
@@ -138,5 +144,6 @@ export function* allReposSteps(reads, repos, issue, landAfter, inHome = false) {
     const since = landAfter ? ` after ${landAfter}` : "";
     return { ready: false, missing: `no commit of ${issueLabel(issue)} on main${since}` };
   }
-  return { ready: true, outside: landed };
+  const time = times.sort((a, b) => Date.parse(a) - Date.parse(b))[0] ?? "";
+  return { ready: true, outside: landed, time };
 }

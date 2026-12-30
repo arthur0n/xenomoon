@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { flowNext, questionGate, setFlow, waitIssueRefusal } from "./flow-task.js";
-import { commitLands } from "./flow-task.outside.js";
+import { commitLands, landFloor, skippedOf } from "./flow-task.outside.js";
 
 /** @typedef {import("../../../lib/types.js").FlowState} FlowState */
 /** @typedef {import("../../../lib/types.js").Task} Task */
@@ -82,8 +82,9 @@ test("landAfter: a free entry into Fix (#217) stamps it, even at the used count;
   assert.equal(flowOf(moveOne(issueWait, { to: "fix" })).landAfter, "x");
 });
 
-test("landAfter: set at Design → Plan, a counted Fix and a return to Design; absent on a placed flow", () => {
-  assert.equal(flowOf(moveOne({ at: "design" }, { to: "plan" })).landAfter, NOW);
+test("landAfter: set at a counted Fix and a return to Design, not at Design → Plan (#340: plannedAt); absent on a placed flow", () => {
+  const planned = flowOf(moveOne({ at: "design" }, { to: "plan" }));
+  assert.deepEqual([planned.landAfter, planned.plannedAt], [undefined, NOW]);
   assert.equal(flowOf(moveOne({ at: "review" }, { to: "fix" })).landAfter, NOW);
   assert.equal(flowOf(moveOne({ at: "ready-not-published" }, { to: "fix" })).landAfter, NOW);
   assert.equal(flowOf(moveOne({ at: "build" }, { to: "design", confirmed: true })).landAfter, NOW);
@@ -124,6 +125,74 @@ test("records guard: an outside Proof → Done is refused while a held record is
   assert.equal(moveOne(flow, { to: "done" }, { missingAtRef: () => [] }).list[0]?.status, "done");
   const hub = moveOne({ at: "proof", held }, { to: "done" });
   assert.equal(hub.list[0]?.status, "done");
+});
+
+const APPROVED = "2026-12-17T08:00:00.000Z";
+const STAMP = "2026-12-17T09:00:00.000Z";
+const DESIGN = /** @type {FlowState["design"]} */ ({ lines: /** @type {any} */ ({}), slices: [], approvedAt: APPROVED }); // prettier-ignore
+
+test("#340 the floor: Plan sets none; Fix entry and return to Design stay; an old Plan stamp reads the Design approval", () => {
+  assert.equal(landFloor({ issue: "84", at: "plan", triage: 0, fix: 0, plannedAt: STAMP }), undefined); // prettier-ignore
+  assert.equal(landFloor({ issue: "84", at: "build", triage: 0, fix: 0, plannedAt: STAMP, landAfter: NOW, design: DESIGN }), NOW); // prettier-ignore
+  assert.equal(landFloor({ issue: "84", at: "fix", triage: 0, fix: 1, fixBy: "code", landAfter: NOW }), NOW); // prettier-ignore
+  // An old stamp: at Plan or Build, landAfter, no plannedAt, never in Fix.
+  const old = { issue: "84", at: "build", triage: 0, fix: 0, landAfter: STAMP, design: DESIGN };
+  assert.equal(landFloor(old), APPROVED);
+  assert.equal(landFloor({ ...old, design: undefined }), STAMP);
+  assert.equal(landFloor({ ...old, fix: 1, fixBy: /** @type {const} */ ("code") }), STAMP);
+  assert.equal(landFloor({ ...old, at: "ready-not-published", landAfter: STAMP, plannedAt: NOW }), NOW); // prettier-ignore
+});
+
+test("#340 skipped steps: from Contract, Design and Plan; at Design, Plan and Design unless approved before the commit; at Plan or Build, by time", () => {
+  const s = (/** @type {Partial<FlowState>} */ f) => /** @type {FlowState} */ ({ issue: "84", at: "plan", triage: 0, fix: 0, ...f }); // prettier-ignore
+  const T = "2026-12-17T08:30:00.000Z";
+  assert.deepEqual(skippedOf(s({ at: "contract" }), T), ["design", "plan"]);
+  assert.deepEqual(skippedOf(s({ at: "design" }), T), ["design", "plan"]);
+  assert.deepEqual(skippedOf(s({ at: "design", design: DESIGN }), T), ["plan"]);
+  assert.deepEqual(skippedOf(s({ at: "build", design: DESIGN, plannedAt: STAMP }), T), ["plan"]);
+  assert.deepEqual(skippedOf(s({ at: "build", design: DESIGN, landAfter: STAMP }), T), ["plan"]); // old row
+  assert.deepEqual(skippedOf(s({ at: "plan", design: DESIGN, plannedAt: STAMP }), "2026-12-17T07:00:00Z"), ["design", "plan"]); // prettier-ignore
+  assert.deepEqual(skippedOf(s({ at: "build", design: DESIGN, plannedAt: STAMP }), NOW), []);
+  for (const at of ["fix", "ready-not-published"])
+    assert.deepEqual(skippedOf(s({ at }), T), [], at);
+  assert.deepEqual(skippedOf(s({ at: "contract", route: "small" }), T), []);
+});
+
+/** @type {import("./flow-task.outside.js").OutsideCheck} */
+const EARLY = (_i, st) => ({ ready: true, outside: LANDED, skippedSteps: skippedOf(st, "2026-12-17T08:30:00Z") }); // prettier-ignore
+
+test("#340 the main session's move from Contract and from Design to Proof: only built outside, the skipped steps stored and named", () => {
+  for (const [at, words] of [
+    ["contract", "Design, Plan"],
+    ["design", "Design, Plan"],
+  ]) {
+    const hub = moveOne({ at }, { to: "proof" }, { outsideCheck: EARLY });
+    assert.match(String(hub.error), /only for a project built outside the hub/, at);
+    const r = moveOne({ at }, { to: "proof" }, { outsideCheck: EARLY, buildOutside: true });
+    assert.equal(r.error, undefined, at);
+    assert.deepEqual([flowOf(r).at, flowOf(r).skippedSteps, flowOf(r).outside], ["proof", ["design", "plan"], LANDED], at); // prettier-ignore
+    assert.ok(r.list[0]?.title.endsWith(` · code skipped ${words}`), r.list[0]?.title);
+    assert.match(String(r.info), new RegExp(`code skipped ${words}`), at);
+  }
+  const none = () => ({ ready: /** @type {false} */ (false), missing: "no commit of #84 on main" });
+  assert.match(String(moveOne({ at: "design" }, { to: "proof" }, { outsideCheck: none, buildOutside: true }).error), /no commit of #84 on main/); // prettier-ignore
+});
+
+test("#340 the skipped steps stay through Proof failed, Fix and Proof again; a return to Design drops them with plannedAt", () => {
+  const atProof = { at: "proof", landing: /** @type {const} */ ("merged"), outside: LANDED, skippedSteps: ["plan"], plannedAt: STAMP }; // prettier-ignore
+  const failed = flowOf(moveOne(atProof, { to: "proof-failed" }));
+  const fix = flowOf(moveOne(failed, { to: "fix" }));
+  assert.deepEqual(fix.skippedSteps, ["plan"]);
+  const again = flowOf(moveOne(fix, { to: "proof" }, { outsideCheck: PASS, buildOutside: true }));
+  assert.deepEqual([again.at, again.skippedSteps], ["proof", ["plan"]]);
+  const back = flowOf(moveOne(atProof, { to: "design", confirmed: true }));
+  assert.deepEqual([back.at, back.skippedSteps, back.plannedAt], ["design", undefined, undefined]);
+});
+
+test("#340 op next lists Contract → Proof and Design → Proof only in a project built outside the hub", () => {
+  const next = (/** @type {string} */ at) => flowNext({ issue: "84", at, triage: 0, fix: 0 }, "84", { buildOutside: true }); // prettier-ignore
+  assert.ok(next("contract").forward.some((m) => m.to === "proof"));
+  assert.ok(!flowNext({ issue: "84", at: "design", triage: 0, fix: 0 }).forward.some((m) => m.to === "proof")); // prettier-ignore
 });
 
 test("the evidence rule: a citing commit after landAfter; with no landAfter the citation is enough", () => {

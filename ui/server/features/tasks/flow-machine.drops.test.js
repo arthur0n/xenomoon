@@ -23,6 +23,8 @@ test("dropsOf: Design from every step after it, and from a wait entered from one
     "sentToFix",
     "adopted",
     "partApproved",
+    "plannedAt",
+    "skippedSteps",
   ]);
 });
 

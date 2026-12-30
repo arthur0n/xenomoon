@@ -133,8 +133,10 @@ export const FLOW_TABLE = Object.freeze({
   screening: ["triage", "needs-information", W, I],
   direction: [{ to: "triage", count: "triage" }, "contract", "needs-information", W, I],
   triage: ["direction", W, I],
-  contract: ["design", W, I],
-  design: ["plan", W, I],
+  // → Proof from Contract and Design (#340): only the main session's own move, in a project built
+  // outside the hub, with a written contract and the commit on main (flow-task.outside.js outsideGate).
+  contract: ["design", W, I, "proof"],
+  design: ["plan", W, I, "proof"],
   // Every step after Design may go back to Design on the owner's word (#153): the move drops what
   // flow-machine.drops.js says, and the tasks tool makes it only with `confirmed: true`.
   // Accepted limit: a board made before flow version 2 asks no fresh Design approval after the return; it is finished or re-created, not migrated.
@@ -236,7 +238,7 @@ const adoptMove = (state) => (state.at === W && state.adoptAsk?.said ? ["publish
  * of Design: no Design and no Plan. @param {FlowState} state @returns {ReadonlyArray<Edge>} */
 const rowOf = (state) =>
   state.at === "contract" && state.route === "small"
-    ? ["build", W, I]
+    ? ["build", W, I, "proof"]
     : (FLOW_TABLE[state.at] ?? []);
 
 /** The moves open from `state` right now. @param {FlowState} state @returns {Move[]} */
@@ -542,7 +544,16 @@ export function title(state) {
     ...fixParts(state),
   ];
   if (state.placed) parts.push(`placed at ${nameOf(state.placed)}`);
+  const skipped = skippedWords(state);
+  if (skipped) parts.push(skipped);
   return parts.join(" · ");
+}
+
+/** The steps an outside landing skipped (#340, `skippedSteps`), as the row and the tasks tool say
+ * them: `code skipped Design, Plan`; "" when none. @param {FlowState} state @returns {string} */
+export function skippedWords(state) {
+  const steps = state.skippedSteps ?? [];
+  return steps.length ? `code skipped ${steps.map(nameOf).join(", ")}` : "";
 }
 
 const BY_NAME = new Map(Object.entries(DISPLAY_NAMES).map(([id, n]) => [n.toLowerCase(), id]));

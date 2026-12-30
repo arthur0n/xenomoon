@@ -6,19 +6,28 @@ import { STEP_IDS } from "./flow-machine.js";
 
 /** @typedef {import("../../../lib/types.js").FlowState} FlowState */
 /** `fields`: the FlowState fields the move deletes; `text`: what that cancels, said to the owner.
- * @typedef {{ fields: ReadonlyArray<"design" | "attack" | "sentToFix" | "adopted" | "partApproved">, text: string }} MoveDrop */
+ * @typedef {{ fields: ReadonlyArray<"design" | "attack" | "sentToFix" | "adopted" | "partApproved" | "plannedAt" | "skippedSteps">, text: string }} MoveDrop */
 
 /** The moves that drop something, keyed by the step entered. A return to Design from a later step
  * drops the approval and the slices (both in `design`, design-record.js approve), the Codex
  * attack (`attack`), the Publish review baseline (`sentToFix`, #162, not named to the owner),
  * the adopted pull requests (`adopted`, #221: normal work starts again, not named to the owner)
- * and the slices approved one by one (`partApproved`, #292, part of the approval);
+ * and the slices approved one by one (`partApproved`, #292, part of the approval), the time
+ * Plan was entered and the steps an outside landing skipped (`plannedAt`, `skippedSteps`, #340);
  * the published comment ids beside them (`published`, design-record.js setPublished) stay.
  * @type {Readonly<Record<string, MoveDrop>>} */
 export const MOVE_DROPS = Object.freeze({
   design: Object.freeze({
     fields: Object.freeze(
-      /** @type {const} */ (["design", "attack", "sentToFix", "adopted", "partApproved"]),
+      /** @type {const} */ ([
+        "design",
+        "attack",
+        "sentToFix",
+        "adopted",
+        "partApproved",
+        "plannedAt",
+        "skippedSteps",
+      ]),
     ),
     text: "the approved Design, its Codex attack and its slices",
   }),

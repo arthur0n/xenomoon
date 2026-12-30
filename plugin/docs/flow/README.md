@@ -62,8 +62,11 @@ Only Proof delivers an issue to DONE. Done is live and confirmed working, live w
 
 `"build": "outside"` in the project's `.xenomoon/settings.json` says the building is done outside the hub. Any other value, or none, means the hub builds, and every step works as its checklist says.
 
-- `[code]` Plan, Build, Fix and Ready, not published go to Proof on the evidence of a commit: a commit of the issue on main whose subject cites the issue in that repository's reference form (`(#N)` or `(issue N)`), made after the flow's last start of work. A flow placed at a later step has no such time: the citation alone is enough. Ready, not published → Proof exists in every project, the others only in a project built outside. After a failed proof, Fix waits quietly for the new commit: no repair turn, no question.
+- `[code]` Plan, Build, Fix and Ready, not published go to Proof on the evidence of a commit: a commit of the issue on main whose subject cites the issue in that repository's reference form (`(#N)` or `(issue N)`).
+- `[code]` Which commit counts: any, unless it is older than the last entry into Fix, the last return to Design or the issue's newest failed proof. Entering Plan sets no time. Ready, not published → Proof exists in every project, the others only in a project built outside. After a failed proof, Fix waits quietly for the new commit: no repair turn, no question.
 - `[code]` The hub makes these moves by itself, with no question, at start and every 5 minutes.
+- `[code]` From Contract or Design the main session makes the move itself ({op:"flow", issue:N, to:"proof"}), with no question to the owner, once the contract is written and the commit is on main. No contract yet: write it first.
+- `[code]` The board names the steps the code skipped: the row ends with "code skipped Design, Plan" or "code skipped Plan". A skipped step is never recorded as done.
 - `[code]` Ready, not published → Fix is open in every project. It is not counted and never refused.
 - `[code]` In a project built outside, an issue at Build waits quietly (`build.md`). A move from Build to Waiting for the owner is refused.
 - `[code]` The Proof of such an issue runs at the landed commit, and Done is refused while a stored client record is missing there (`proof.md`).

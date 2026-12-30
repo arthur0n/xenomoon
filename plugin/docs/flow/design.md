@@ -94,5 +94,6 @@ The orchestrator shows them, with `mcp__ui__design`, `op: "findings"`. The analy
 Plan.
 
 - `[code]` The tasks tool refuses the move from Design to Plan unless the owner approved the Design, the attack is saved, every kept finding has an answer, no kept finding answered "Change the design" is newer than the last approval, and, when every finding was dropped, the owner's OK of the "0 kept" screen is saved. The refusal says what is missing.
+- `[code]` In a project built outside the hub, an issue whose commit is already on main goes from Design straight to Proof, also with no approved Design (`README.md`, "Work built outside the hub"). The main session makes the move, with no question. The row then names Design and Plan as skipped.
 - `[code]` A return to Design is open from every step after Design, and from Waiting for the owner entered from one of them, on the owner's word. Tell the owner what it cancels, then call with `confirmed: true`. The round-3 redesign from Fix (once, at the last fix round) needs the same `confirmed: true`.
 - `[code]` After such a return the old findings, answers and drops are gone from the flow task. The orchestrator holds the history of the earlier attacks. A new approval at Stop 1 is followed by a new attack, with the keep or drop round and Stop 2 again.

@@ -17,6 +17,19 @@ const OUTSIDE = { repo: "/r/code", ref: "origin/main", sha: SHA };
 /** @param {Record<string, unknown>} [flow] */
 const due = (flow = {}) => /** @type {import("../../../lib/types.js").Task & { flow: import("../../../lib/types.js").FlowState }} */ (/** @type {unknown} */ ({ id: "t1", kind: "flow", status: "in_progress", flow: { issue: "7", at: "proof", triage: 0, fix: 0, outside: OUTSIDE, ...flow } })); // prettier-ignore
 
+test("#340 the Proof turn: no approved Design is said, with the contract's Proof line; one repo reuses a works proof of its full commit id", () => {
+  const text = proofText(due().flow);
+  assert.match(text, /#7 has no approved Design: check the work against the Proof line of its contract/); // prettier-ignore
+  assert.match(
+    text,
+    new RegExp(`says works and whose Revision holds the full id ${SHA} is reused`),
+  );
+  const designed = proofText(due({ design: { lines: {}, slices: [], approvedAt: "x" } }).flow);
+  assert.doesNotMatch(designed, /no approved Design/);
+  const two = proofText(due({ outside: [OUTSIDE, { ...OUTSIDE, repo: "/r/site" }] }).flow);
+  assert.doesNotMatch(two, /is reused/);
+});
+
 /** A fake session. @param {boolean} [busy] */
 function session(busy = false) {
   /** @type {unknown[]} */

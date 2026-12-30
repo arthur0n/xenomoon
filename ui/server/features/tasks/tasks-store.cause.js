@@ -10,6 +10,7 @@ import { isContract } from "../../cli/issuekit-record.js";
 import { openFlowOf } from "./tasks-store.wait.js";
 import { issuesReader } from "./publish-check.js";
 import { proofOnlyRefusal } from "./tasks-store.proof-only.js";
+import { readBuildOutside } from "../../../lib/project-settings.js";
 
 /** @typedef {import("../../../lib/types.js").Task} Task */
 /** @typedef {import("./publish-check.js").PublishDeps} PublishDeps */
@@ -63,17 +64,30 @@ export function causeRefusal(list, op, projectDir, deps = {}) {
   return `${head}, and it has ${read ? "no cause line" : "no Triage record"}. Find the cause, then ${record}; when it is not found, record "cause": "not found".`;
 }
 
+/** The head of contractRefusal for the move of `state` to `to`, or undefined when the move needs no
+ * contract: a small change's Contract → Build (#324); in a project built outside the hub, Contract
+ * or Design → Proof (#340: its contract comes first; the landing check runs after this).
+ * @param {string} key @param {import("../../../lib/types.js").FlowState} state
+ * @param {string | undefined} to @param {string} projectDir @returns {string | undefined} */
+function contractHead(key, state, to, projectDir) {
+  if (to === "build" && state.at === "contract" && state.route === "small")
+    return `move to "build" refused: ${issueLabel(key)} is a small change, and Build opens only once its contract is the issue body`; // prettier-ignore
+  const early = to === "proof" && (state.at === "contract" || state.at === "design");
+  if (!early || !readBuildOutside(projectDir)) return undefined;
+  return `move to "proof" refused: ${issueLabel(key)} goes from ${state.at === "contract" ? "Contract" : "Design"} to Proof only once its contract is the issue body (its contract comes first)`; // prettier-ignore
+}
+
 /**
- * Why op "flow" may not take a small-route issue from Contract to Build (#324), or undefined: every
+ * Why op "flow" may not take a small-route issue from Contract to Build (#324), or, in a project
+ * built outside the hub, an issue from Contract or Design to Proof (#340), or undefined: every
  * other op and issue, and an issue whose body is the contract `issuekit record --kind contract`
  * wrote (isContract). Read like the Triage record above: issuesReader, once per move; a read that
  * fails refuses. @param {Task[]} list @param {{ issue?: string | number, to?: string }} op
  * @param {string} projectDir @param {PublishDeps} [deps] @returns {string | undefined} */
 export function contractRefusal(list, op, projectDir, deps = {}) {
-  if (op.to !== "build") return undefined;
   const { key, state } = openFlowOf(list, op.issue);
-  if (!key || state?.at !== "contract" || state.route !== "small") return undefined;
-  const head = `move to "build" refused: ${issueLabel(key)} is a small change, and Build opens only once its contract is the issue body`;
+  const head = key && state ? contractHead(key, state, op.to, projectDir) : undefined;
+  if (!key || !head) return undefined;
   let body;
   try {
     const reader = issuesReader(projectDir, deps, key);

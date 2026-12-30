@@ -6,6 +6,8 @@ import assert from "node:assert/strict";
 import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { testTempDir } from "../../../lib/test-temp-dir.js";
+import { KINDS } from "../../../lib/issue-kinds.js";
+import { markOf } from "../../../lib/issue-texts.js";
 
 const root = realpathSync(testTempDir("xeno-outside-landing-"));
 mkdirSync(path.join(root, ".xenomoon"), { recursive: true });
@@ -94,6 +96,18 @@ const checkOver = (repos, form = "hash") =>
 /** @param {Record<string, unknown>} flow */
 const state = (flow = {}) => /** @type {import("../../../lib/types.js").FlowState} */ (/** @type {unknown} */ ({ issue: "7", at: "plan", triage: 0, fix: 0, ...flow })); // prettier-ignore
 
+/** A fake gh whose comment read gives `comments` (exit `status`); `asked` records each call (#340).
+ * @param {object[]} comments @param {number} [status] */
+const commentsGh = (comments, status = 0) => {
+  /** @type {string[]} */
+  const asked = [];
+  const gh = (/** @type {string} */ _dir, /** @type {string[]} */ args) => {
+    asked.push(args.join(" "));
+    return { status, out: status === 0 ? JSON.stringify([comments]) : "" };
+  };
+  return { gh, asked, ghAsync: async (/** @type {string} */ d, /** @type {string[]} */ a) => gh(d, a) }; // prettier-ignore
+};
+
 test("a commit on local main only lands the issue (no upstream, no fetch)", () => {
   const c = checkOver({ [root]: { local: [[A, LATER, "feat: x (#7)"]] } })("7", state({ landAfter: T0 })); // prettier-ignore
   assert.deepEqual(c, { ready: true, outside: { repo: root, ref: "main", sha: A } });
@@ -135,7 +149,7 @@ test("a commit on remote main only lands the issue, after the fetch", () => {
 test("main with no upstream: origin's main is fetched and searched when origin exists; else local main only", () => {
   const repos = { [root]: { origin: "git@github.com:o/code.git", remote: [[B, LATER, "fix: y (#7)"]] } }; // prettier-ignore
   const { git, calls } = fakeGit(repos);
-  const c = makeLandingCheck({ projectDir: root, git, formOf: () => "hash", repos: () => [root] })("7", state()); // prettier-ignore
+  const c = makeLandingCheck({ projectDir: root, git, gh: commentsGh([]).gh, formOf: () => "hash", repos: () => [root] })("7", state()); // prettier-ignore
   assert.deepEqual(c, { ready: true, outside: { repo: root, ref: "origin/main", sha: B } });
   const base = path.basename(root);
   assert.deepEqual(calls.filter((c) => / (fetch|log) /.test(c)), [`${base} ${FETCH_MAIN}`, `${base} log refs/heads/main`, `${base} log refs/remotes/origin/main`]); // prettier-ignore
@@ -169,8 +183,10 @@ test("the words form: (issue 7) lands in a project whose issues live in another 
   const repos = { [root]: { origin: "git@github.com:o/code.git", local: [[A, LATER, "feat: x (#7)"], [B, LATER, "feat: y (issue 7)"]] } }; // prettier-ignore
   const { git } = fakeGit(repos);
   assert.equal(defaultFormOf(git)(root), "words");
-  const c = makeLandingCheck({ projectDir: root, git, repos: () => [root] })("7", state());
+  const { gh, asked } = commentsGh([]);
+  const c = makeLandingCheck({ projectDir: root, git, gh, repos: () => [root] })("7", state());
   assert.deepEqual(c, { ready: true, outside: { repo: root, ref: "main", sha: B } });
+  assert.deepEqual(asked, ["api repos/o/issues/issues/7/comments --paginate --slurp"]); // the issues repo's comments (#340)
   writeFileSync(path.join(root, ".xenomoon", "settings.json"), "{}");
 });
 
@@ -284,12 +300,13 @@ const board = (list) => {
 
 /** One sweep over the board with `repos`, through the asynchronous check with one fetch cache for
  * the round; `stale` replaces the read the sweep judges; `outside`: the project is built outside.
- * @param {Record<string, FakeRepo>} repos @param {{ stale?: unknown[], outside?: boolean }} [o] */
+ * `gh`: the fake gh of the comment read (#340).
+ * @param {Record<string, FakeRepo>} repos @param {{ stale?: unknown[], outside?: boolean, gh?: import("./outside-landing.js").AsyncGit }} [o] */
 async function sweep(repos, o = {}) {
   /** @type {unknown[]} */
   const sent = [];
   const fake = fakeGit(repos);
-  const check = makeLandingCheckAsync({ projectDir: root, git: fake.gitAsync, formOf: () => "hash", repos: () => Object.keys(repos), fetched: new Map() }); // prettier-ignore
+  const check = makeLandingCheckAsync({ projectDir: root, git: fake.gitAsync, gh: o.gh, formOf: () => "hash", repos: () => Object.keys(repos), fetched: new Map() }); // prettier-ignore
   let asked = 0;
   const list = await sweepLandings({
     readTasks: () =>
@@ -368,6 +385,105 @@ test("the sweep does not land a task whose landAfter changed while git was read 
   });
   assert.equal(list[0]?.flow?.at, "plan");
   assert.deepEqual([store.readTasks()[0]?.flow?.at, store.readTasks()[0]?.flow?.landAfter], ["plan", NEWER]); // prettier-ignore
+});
+
+const PROOF_KIND = /** @type {import("../../../lib/issue-kinds.js").KindSpec} */ (KINDS.proof);
+/** A proof comment saying `result`. @param {number} id @param {string} at @param {string} result */
+const proofComment = (id, at, result) => ({ id, created_at: at, body: `${markOf("proof")}\n${PROOF_KIND.heading({ result }, "")}\n` }); // prettier-ignore
+const MID = "2026-12-17T09:30:00Z";
+const DESIGNED = { lines: {}, slices: [], approvedAt: EARLIER };
+const ORIGIN = "git@github.com:acme/x.git";
+
+test("#340 a commit made before Plan was entered lands at Plan and at Build, naming Plan as skipped", () => {
+  for (const at of ["plan", "build"]) {
+    const c = checkOver({ [root]: { local: [[A, MID, "feat: x (#7)"]] } })("7", state({ at, plannedAt: T0, design: DESIGNED })); // prettier-ignore
+    assert.deepEqual(c, { ready: true, outside: { repo: root, ref: "main", sha: A }, skippedSteps: ["plan"] }, at); // prettier-ignore
+  }
+});
+
+test("#340 two landed repos: the oldest commit's time decides the skipped steps", () => {
+  const repos = { [APP]: { local: [[A, MID, "feat: app (#7)"]] }, [SITE]: { local: [[B, LATER, "feat: site (#7)"]] } }; // prettier-ignore
+  const c = checkAll(repos)("7", state({ at: "build", plannedAt: T0 }));
+  assert.deepEqual(Reflect.get(c, "skippedSteps"), ["plan"]);
+});
+
+test("#340 an issue stamped at Plan before this fix (landAfter, no plannedAt) counts from its Design approval", () => {
+  const old = state({ at: "build", landAfter: T0, design: DESIGNED });
+  const c = checkOver({ [root]: { local: [[A, MID, "feat: x (#7)"]] } })("7", old);
+  assert.deepEqual(c, { ready: true, outside: { repo: root, ref: "main", sha: A }, skippedSteps: ["plan"] }); // prettier-ignore
+  const before = checkOver({ [root]: { local: [[A, "2026-12-17T08:00:00Z", "feat: x (#7)"]] } })("7", old); // prettier-ignore
+  assert.match(String(Reflect.get(before, "missing")), new RegExp(`after ${EARLIER}`));
+});
+
+test("#340 a commit older than the last entry into Fix or the last return to Design does not count", () => {
+  const repo = { [root]: { local: [[A, MID, "feat: x (#7)"]] } };
+  const fix = checkOver(repo)("7", state({ at: "fix", fix: 1, fixBy: "code", landAfter: T0 }));
+  assert.match(String(Reflect.get(fix, "missing")), new RegExp(`no commit of #7 on main after ${T0}`)); // prettier-ignore
+  const back = checkOver(repo)("7", state({ at: "plan", landAfter: T0, plannedAt: LATER, design: DESIGNED })); // prettier-ignore
+  assert.equal(back.ready, false);
+});
+
+test("#340 a commit older than the newest failed proof does not count, also when setup not ready came after it; a newer commit does", () => {
+  const comments = [proofComment(10, T0, "failed"), proofComment(11, LATER, "setup not ready")];
+  const flow = state({ at: "build", plannedAt: EARLIER });
+  const old = { [root]: { origin: ORIGIN, local: [[A, MID, "feat: x (#7)"]] } };
+  const { gh, asked } = commentsGh(comments);
+  const c = makeLandingCheck({ projectDir: root, git: fakeGit(old).git, gh, formOf: () => "hash", repos: () => [root] })("7", flow); // prettier-ignore
+  assert.match(String(Reflect.get(c, "missing")), new RegExp(`after ${T0} \\(its newest failed proof, ${T0}, needs a new commit\\)`)); // prettier-ignore
+  assert.deepEqual(asked, ["api repos/acme/x/issues/7/comments --paginate --slurp"]);
+  const fresh = { [root]: { origin: ORIGIN, local: [[A, MID, "feat: x (#7)"], [B, LATER, "fix: x (#7)"]] } }; // prettier-ignore
+  const d = makeLandingCheck({ projectDir: root, git: fakeGit(fresh).git, gh, formOf: () => "hash", repos: () => [root] })("7", flow); // prettier-ignore
+  assert.deepEqual(d, { ready: true, outside: { repo: root, ref: "main", sha: B } });
+});
+
+test("#340 a proof comment edited to failed counts from its edit; the newest failed proof is the latest by time, not by id", () => {
+  const repo = { [root]: { origin: ORIGIN, local: [[A, T0, "feat: x (#7)"]] } };
+  /** @param {object[]} comments */
+  const run = (comments) => makeLandingCheck({ projectDir: root, git: fakeGit(repo).git, gh: commentsGh(comments).gh, formOf: () => "hash", repos: () => [root] })("7", state({ at: "build" })); // prettier-ignore
+  const edited = { ...proofComment(10, EARLIER, "failed"), updated_at: LATER };
+  assert.equal(run([edited]).ready, false);
+  assert.equal(run([edited, proofComment(12, EARLIER, "failed")]).ready, false);
+  assert.equal(run([proofComment(12, EARLIER, "failed")]).ready, true);
+});
+
+test("#340 two repos after a failed proof: the repos of the first run take part; one newer commit is enough and Proof gets both", () => {
+  const comments = [proofComment(10, T0, "failed")];
+  /** @type {(d: string, a: string[]) => { status: number, out: string }} */
+  const gh = (_d, args) => ({ status: 0, out: JSON.stringify(args[0] === "api" ? [comments] : []) }); // prettier-ignore
+  /** @param {string} appTime @param {string} siteTime */
+  const run = (appTime, siteTime) => {
+    const repos = { [APP]: { origin: ORIGIN, local: [[A, appTime, "feat: app (#7)"]] }, [SITE]: { local: [[B, siteTime, "feat: site (#7)"]] } }; // prettier-ignore
+    return makeLandingCheck({ projectDir: root, git: fakeGit(repos).git, gh, formOf: () => "hash", codeOf: (d) => `o/${path.basename(d)}`, repos: () => Object.keys(repos) })("7", state({ at: "build" })); // prettier-ignore
+  };
+  assert.deepEqual(run(LATER, EARLIER), { ready: true, outside: [{ repo: APP, ref: "main", sha: A }, { repo: SITE, ref: "main", sha: B }] }); // prettier-ignore
+  assert.equal(run(MID, EARLIER).ready, false);
+});
+
+test("#340 the comments are read only once a commit was found; comments that cannot be read move nothing", () => {
+  const none = commentsGh([]);
+  const empty = makeLandingCheck({ projectDir: root, git: fakeGit({ [root]: { origin: ORIGIN } }).git, gh: none.gh, formOf: () => "hash", repos: () => [root] })("7", state()); // prettier-ignore
+  assert.deepEqual([empty.ready, none.asked], [false, []]);
+  const failing = commentsGh([], 1);
+  const repo = { [root]: { origin: ORIGIN, local: [[A, MID, "feat: x (#7)"]] } };
+  const c = makeLandingCheck({ projectDir: root, git: fakeGit(repo).git, gh: failing.gh, formOf: () => "hash", repos: () => [root] })("7", state()); // prettier-ignore
+  assert.match(String(Reflect.get(c, "missing")), /comments of acme\/x#7 could not be read; nothing moves/); // prettier-ignore
+});
+
+test("#340 the sweep: unreadable comments leave the issue at Build; the next round moves it with code skipped Plan; Contract and Design are left alone", async () => {
+  writeFileSync(path.join(root, ".xenomoon", "settings.json"), JSON.stringify({ build: "outside" })); // prettier-ignore
+  const repo = { [root]: { origin: ORIGIN, local: [[A, MID, "feat: x (#7)"]] } };
+  board([task("t1", { at: "build", plannedAt: T0, design: DESIGNED })]);
+  assert.deepEqual((await sweep(repo, { gh: commentsGh([], 1).ghAsync })).sent, []);
+  assert.equal(store.readTasks()[0]?.flow?.at, "build");
+  assert.equal((await sweep(repo, { gh: commentsGh([]).ghAsync })).sent.length, 1);
+  const t = store.readTasks()[0];
+  assert.deepEqual([t?.flow?.at, t?.flow?.skippedSteps], ["proof", ["plan"]]);
+  assert.ok(t?.title.endsWith(" · code skipped Plan"), t?.title);
+  for (const at of ["contract", "design"]) {
+    board([task("t1", { at })]);
+    const r = await sweep(repo, { gh: commentsGh([]).ghAsync });
+    assert.deepEqual([r.asked, store.readTasks()[0]?.flow?.at], [0, at], at);
+  }
 });
 
 test("both git runners read a large answer (over 1 MiB) the same way", async () => {

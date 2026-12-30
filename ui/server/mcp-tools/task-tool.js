@@ -215,6 +215,7 @@ const DESCRIPTION =
   "it goes back to its step by itself when that issue reaches waiting-proof or done. " +
   "A move that drops something (a return to Design drops the approval, the attack and the slices) is refused once with what it cancels; tell the owner, then call again with `confirmed: true`. " +
   'A move to "waiting-owner" carries `why`, why the owner is asked now; its card shows it. ' +
+  'In a project built outside the hub, an issue at Contract or Design whose commit is already on main goes to Proof: {op:"flow", issue:84, to:"proof"}, by the main agent, with no question to the owner; refused until its contract is written. The answer names the steps the code skipped. ' +
   'op "next" reads ONE issue and writes nothing: {op:"next", issue:84} — where the issue is, ' +
   "whether you may stop there, each move with where it lands, and the way out. With no issue, and " +
   "an objective that has a `tag`, it gives one guidance line per tagged issue. " +

@@ -10,7 +10,8 @@ import { issueLabel, parseIssueRef } from "../../../lib/issue-ref.js";
 import { findConfig } from "../../cli/issuekit-lib.js";
 import { citedIssues } from "../../cli/issuekit-push.js";
 import { markBaseSteps } from "../../cli/base-repo.js";
-import { OUTSIDE_SOURCES, commitLands, needsBuildOutside, outsideList, outsideRecord } from "./flow-task.outside.js"; // prettier-ignore
+import { newestFailedProof } from "../../cli/issue-reopen.js";
+import { OUTSIDE_SOURCES, commitLands, landFloor, needsBuildOutside, outsideList, outsideRecord, skippedOf } from "./flow-task.outside.js"; // prettier-ignore
 import { allReposSteps } from "./outside-landing.repos.js";
 
 /** @typedef {import("../../../lib/types.js").FlowState} FlowState */
@@ -119,8 +120,10 @@ function* formSteps(repo) {
   return (yield* contextSteps(repo)).form;
 }
 
-/** The issue form and the GitHub code repo of `repo` (null when unknown), as steps. THROWS on
- * broken settings. @param {string} repo @returns {GitSteps<{ form: RefForm, code: string | null }>} */
+/** The issue form, the GitHub code repo and the issues repo of `repo` (null when unknown), as
+ * steps; `failed`: an origin read gave no answer at all (status null: a timeout), not "no origin".
+ * THROWS on broken settings.
+ * @param {string} repo @returns {GitSteps<{ form: RefForm, code: string | null, issues: string | null, failed: boolean }>} */
 function* contextSteps(repo) {
   /** The origin slug of each folder the context asked for (null until read). @type {Map<string, string | null>} */
   const slugs = new Map();
@@ -130,12 +133,14 @@ function* contextSteps(repo) {
       remoteRepo: (d) => (slugs.has(d) ? (slugs.get(d) ?? null) : (slugs.set(d, null), null)),
     });
   context();
+  let failed = false;
   for (const d of [...slugs.keys()]) {
     const r = yield { repo: d, args: ["remote", "get-url", "origin"] };
+    if (r.status === null) failed = true;
     slugs.set(d, r.status === 0 ? githubSlug(r.out) : null);
   }
   const ctx = context();
-  return { form: issueRefForm(ctx), code: ctx.codeRepo };
+  return { form: issueRefForm(ctx), code: ctx.codeRepo, issues: ctx.issuesRepo, failed };
 }
 
 /** The form reader of `git` (synchronous). @param {Git} git @returns {(repo: string) => RefForm} */
@@ -237,15 +242,75 @@ const repoReads = (deps, issue, landAfter, inHome = false) => ({
   },
 });
 
-/** The evidence of one issue over the project's repositories, as steps: the newest landing
- * passes; none, or a failed read, is not ready.
- * @param {EvidenceDeps} deps @param {string} issue @param {FlowState} state
- * @returns {GitSteps<ReturnType<OutsideCheck>>} */
-function* checkSteps(deps, issue, state) {
+/** A landing found over the repos: the commit(s) and the time of the landed commit (the oldest
+ * of the landed repos' when 2+ landed).
+ * @typedef {{ ready: true, outside: import("./flow-task.outside.js").OutsideRecord, time: string } | { ready: false, missing: string }} Landed */
+
+/** The landings of one issue over `repos` after `floor`, as steps: the newest landing passes;
+ * none, or a failed read, is not ready.
+ * @param {EvidenceDeps} deps @param {string} issue @param {string[]} repos @param {boolean} inHome
+ * @param {string | undefined} floor @returns {GitSteps<Landed>} */
+function* landedSteps(deps, issue, repos, inHome, floor) {
+  if (repos.length > 1 || inHome) {
+    const c = yield* allReposSteps(repoReads(deps, issue, floor, inHome), repos, issue, floor, inHome); // prettier-ignore
+    return c.ready ? { ready: true, outside: outsideRecord(c.outside), time: c.time } : c;
+  }
   /** @type {Array<OutsideLanding & { time: string }>} */
   const all = [];
   /** @type {string[]} */
   const failed = [];
+  for (const repo of repos) {
+    let found;
+    try {
+      found = yield* repoLandings(deps, repo, issue, floor);
+    } catch {
+      found = null;
+    }
+    if (found) all.push(...found);
+    else failed.push(repo);
+  }
+  const best = all.sort((a, b) => Date.parse(b.time) - Date.parse(a.time))[0];
+  if (best) return { ready: true, outside: { repo: best.repo, ref: best.ref, sha: best.sha }, time: best.time }; // prettier-ignore
+  const since = floor ? ` after ${floor}` : "";
+  const why = failed.length ? ` (git could not be read in ${failed.join(", ")}; tried again at the next sweep)` : ""; // prettier-ignore
+  return { ready: false, missing: `no commit of ${issueLabel(issue)} on main${since}${why}` };
+}
+
+/** The time of the issue's newest failed proof (#340, read only once a commit was found), as
+ * steps: `at` null with no failed proof or no GitHub issues repo; `missing` when the comments (or
+ * the origin) cannot be read: nothing moves, the next round tries again.
+ * @param {string} dir the folder whose GitHub context names the issues repo @param {string} issue
+ * @returns {GitSteps<{ at: string | null } | { missing: string }>} */
+function* failedProofSteps(dir, issue) {
+  const again = "; nothing moves, tried again at the next sweep";
+  let ctx;
+  try {
+    ctx = yield* contextSteps(dir);
+  } catch (e) {
+    return { missing: `the GitHub settings of ${dir} could not be read: ${String(e)}${again}` };
+  }
+  if (ctx.failed) return { missing: `the GitHub repo of ${dir} could not be read${again}` };
+  const n = parseIssueRef(issue)?.number;
+  if (!ctx.issues || !n) return { at: null };
+  const label = `${ctx.issues}#${n}`;
+  const r = yield { repo: dir, args: ["api", `repos/${ctx.issues}/issues/${n}/comments`, "--paginate", "--slurp"], gh: true }; // prettier-ignore
+  try {
+    if (r.status !== 0) throw new Error("gh failed");
+    const failed = newestFailedProof(r.out, label);
+    // A failed proof whose time cannot be read is no time to compare with: a failed read.
+    if (failed && !Number.isFinite(Date.parse(failed.at))) throw new Error("no time");
+    return { at: failed?.at ?? null };
+  } catch {
+    return { missing: `the comments of ${label} could not be read${again}` };
+  }
+}
+
+/** The evidence of one issue over the project's repositories, as steps: a landing after the
+ * flow's floor (landFloor) that is also after the issue's newest failed proof passes, with the
+ * steps it skipped (skippedOf); none, or a failed read, is not ready.
+ * @param {EvidenceDeps} deps @param {string} issue @param {FlowState} state
+ * @returns {GitSteps<ReturnType<OutsideCheck>>} */
+function* checkSteps(deps, issue, state) {
   let repos, home;
   try {
     // #283: where the repos keep their own lists only the issue's home is read; no home: not ready.
@@ -258,25 +323,34 @@ function* checkSteps(deps, issue, state) {
   } catch (e) {
     return { ready: false, missing: `the project's repositories could not be read: ${String(e)}` }; // prettier-ignore
   }
-  if (repos.length > 1 || home) {
-    const c = yield* allReposSteps(repoReads(deps, issue, state.landAfter, !!home), repos, issue, state.landAfter, !!home); // prettier-ignore
-    return c.ready ? { ready: true, outside: outsideRecord(c.outside) } : c;
+  const floor = landFloor(state);
+  let c = yield* landedSteps(deps, issue, repos, !!home, floor);
+  if (!c.ready) return c;
+  const failed = yield* failedProofSteps(repos[0] ?? "", issue);
+  if ("missing" in failed) return { ready: false, missing: failed.missing };
+  if (failed.at && !(floor && Date.parse(failed.at) <= Date.parse(floor))) {
+    c = yield* afterFailedSteps(deps, issue, !!home, c, failed.at);
+    if (!c.ready) return c;
   }
-  for (const repo of repos) {
-    let found;
-    try {
-      found = yield* repoLandings(deps, repo, issue, state.landAfter);
-    } catch {
-      found = null;
-    }
-    if (found) all.push(...found);
-    else failed.push(repo);
-  }
-  const best = all.sort((a, b) => Date.parse(b.time) - Date.parse(a.time))[0];
-  if (best) return { ready: true, outside: { repo: best.repo, ref: best.ref, sha: best.sha } };
-  const since = state.landAfter ? ` after ${state.landAfter}` : "";
-  const why = failed.length ? ` (git could not be read in ${failed.join(", ")}; tried again at the next sweep)` : ""; // prettier-ignore
-  return { ready: false, missing: `no commit of ${issueLabel(issue)} on main${since}${why}` };
+  const skipped = skippedOf(state, c.time);
+  return { ready: true, outside: c.outside, ...(skipped.length ? { skippedSteps: skipped } : {}) };
+}
+
+/** Code that failed its proof does not count again (#245, #340): the repos that take part are the
+ * ones the first run (`first`, the issue's own floor) landed; the landing is ready when at least
+ * one of them has a commit after the failed proof (`at`), and it carries every taking repo's
+ * commit: the newer one, else its newest counted one.
+ * @param {EvidenceDeps} deps @param {string} issue @param {boolean} inHome
+ * @param {Extract<Landed, { ready: true }>} first @param {string} at @returns {GitSteps<Landed>} */
+function* afterFailedSteps(deps, issue, inHome, first, at) {
+  const taking = outsideList({ outside: first.outside });
+  const repos = [...new Set(taking.map((o) => o.repo))];
+  const again = yield* landedSteps(deps, issue, repos, inHome, at);
+  if (!again.ready)
+    return { ready: false, missing: `${again.missing} (its newest failed proof, ${at}, needs a new commit)` }; // prettier-ignore
+  const fresh = outsideList({ outside: again.outside });
+  const all = taking.map((o) => fresh.find((f) => f.repo === o.repo) ?? o);
+  return { ready: true, outside: outsideRecord(all), time: again.time };
 }
 
 /** `home` (#283): the issue's home child (github-context homeChild), the default read in projectDir.
@@ -346,7 +420,8 @@ export async function sweepLandings(deps) {
     if (!c.ready) continue;
     // The first repo's commit names the move; `outside` carries every repo's (#198).
     const first = /** @type {OutsideLanding} */ (outsideList({ outside: c.outside })[0]);
-    const res = deps.landOutside({ issue: flow.issue, taskId: t.id, from: flow.at, landAfter: flow.landAfter, ...first, outside: c.outside }); // prettier-ignore
+    const skipped = c.skippedSteps ? { skippedSteps: c.skippedSteps } : {};
+    const res = deps.landOutside({ issue: flow.issue, taskId: t.id, from: flow.at, landAfter: flow.landAfter, ...first, outside: c.outside, ...skipped }); // prettier-ignore
     if ("skipped" in res) {
       log(`${issueLabel(flow.issue)} not moved: ${res.skipped}`);
       continue;

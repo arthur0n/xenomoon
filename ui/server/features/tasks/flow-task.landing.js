@@ -34,14 +34,18 @@ export function moveNote(from, was = "", said, dropped) {
 
 /**
  * The result of a move with its `landing` (and `outside`, the commit of an outside landing): set to
- * what the check saw, else both dropped when the move goes back before Proof, else unchanged.
+ * what the check saw, else both dropped when the move goes back before Proof, else unchanged. The
+ * steps the landing skipped (#340, `skippedSteps`) are set with it when there are some, and never
+ * cleared here: they stay through Proof → Fix → Proof.
  * @template {{ state?: FlowState }} R @param {R} res @param {"merged" | undefined} landing
- * @param {import("./flow-task.outside.js").OutsideRecord} [outside] one commit, or one per repo (#198) @returns {R}
+ * @param {import("./flow-task.outside.js").OutsideRecord} [outside] one commit, or one per repo (#198)
+ * @param {string[]} [skippedSteps] @returns {R}
  */
-export function withLanding(res, landing, outside) {
+export function withLanding(res, landing, outside, skippedSteps) {
   const s = res.state;
   if (!s) return res;
-  if (landing) return { ...res, state: { ...s, landing, ...(outside ? { outside } : {}) } };
+  const skipped = skippedSteps?.length ? { skippedSteps } : {};
+  if (landing) return { ...res, state: { ...s, landing, ...(outside ? { outside } : {}), ...skipped } }; // prettier-ignore
   if ((!s.landing && !s.outside) || !BEFORE_LANDING.has(s.at)) return res;
   const state = { ...s };
   delete state.landing;

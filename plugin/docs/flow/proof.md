@@ -46,6 +46,8 @@ The owner is asked only the real decisions. What he approved in Direction or in 
 ## An issue built outside the hub
 
 - `[code]` The hub moved the issue to Proof when its commit landed on main. After a failed proof, Fix waits quietly for the new commit, which moves the issue to Proof again (Fix → Proof exists only in a project built outside): no repair turn, no question. The turn that starts Proof gives the repository, the ref and the sha of that commit. If no session is open, the hub starts one; it sends the turn again 30 minutes later while the issue is still at Proof, and never to a session that is busy.
+- `[code]` The row names the steps the code skipped ("code skipped Design, Plan"). With no approved Design the turn says so: check the work against the `Proof:` line of the contract.
+- `[judgment]` One repo landed and a `works` proof comment's Revision holds that commit's full id: reuse it, no new run. Otherwise run the proof.
 - `[check]` Prove it in a detached worktree at that sha: in `<repo>`, `issuekit worktree <N> --at <sha>` makes `<repo>-<N>-proof` (a typed git worktree add is refused). Run the checks there, never in the main checkout, which may hold other code.
 - `[judgment]` The `uat-runner` runs the checks and deletes the proof folder as its very last step, every time it ends, also on an early stop (BLOCKED). First it saves the evidence outside the folder. Then it deletes the whole folder with its leftover files: the `git -C <repo> worktree remove --force <folder>` issuekit prints.
 - `[judgment]` `--force` is for proof folders only, never for an issue's work folder.

@@ -34,9 +34,16 @@ export function proofText(flow) {
   const one = all.length === 1;
   const commits = all.map((o) => `commit ${o.sha} on ${o.ref} in ${o.repo}`).join("; ");
   const trees = all.map((o) => `\`cd ${shq(o.repo)} && issuekit worktree ${flow.issue} --at ${o.sha}\``).join(", "); // prettier-ignore
+  const label = issueLabel(flow.issue);
+  // #340: code that skipped Design is checked against the contract's Proof line; a passing proof of
+  // the same commit (one repo: its full id in the Revision) is not run again.
+  const noDesign = flow.design ? [] : [`${label} has no approved Design: check the work against the Proof line of its contract.`]; // prettier-ignore
+  const reuse = one ? [`A proof comment on ${label} that says works and whose Revision holds the full id ${all[0]?.sha} is reused: no new run, write the result from it. Else the proof runs.`] : []; // prettier-ignore
   return [
-    `[Proof] ${issueLabel(flow.issue)} was built outside the hub and landed: ${commits}. It is at Proof on the board.`,
-    `Run Proof for ${issueLabel(flow.issue)} now, on exactly ${one ? "that commit" : "those commits"}: make a detached worktree at ${one ? "it" : "each"} (${trees}; a hand-typed git worktree add is refused), then send a helper agent (uat-runner) to check the work there against the issue's contract.`,
+    `[Proof] ${label} was built outside the hub and landed: ${commits}. It is at Proof on the board.`,
+    ...noDesign,
+    ...reuse,
+    `Run Proof for ${label} now, on exactly ${one ? "that commit" : "those commits"}: make a detached worktree at ${one ? "it" : "each"} (${trees}; a hand-typed git worktree add is refused), then send a helper agent (uat-runner) to check the work there against the issue's contract.`,
     `The helper deletes the ${one ? "worktree" : "worktrees"} as its very last step, every time it ends, also on an early stop (BLOCKED): first it saves the evidence outside the folder, then it deletes the whole folder with \`git -C <repo> worktree remove --force <folder>\`, as issuekit prints it.`,
     `The main session never deletes a proof folder. No helper ran: send one to delete it. A failed delete is reported; the issue goes on, the owner is not asked.`,
     `Works: write the result, close the GitHub issue and move ${issueLabel(flow.issue)} to Done, with no question to the owner except the go-live card of plugin/docs/flow/proof.md; say it in the report. Does not work, or only part of it: move it to Proof failed with what is missing.`,

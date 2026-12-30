@@ -378,13 +378,25 @@ test("the move to design is not opened from other origins or from Needs informat
   assert.deepEqual(allowedMoves(at({ at: "needs-information", from: "plan" })), ["plan"]);
 });
 
-test("Contract → Proof only through Waiting for the owner (#219): the wait from Contract moves to Proof keeping its counters; from Direction, and Contract directly, refused", () => {
+test("Contract → Proof through Waiting for the owner (#219): the wait from Contract moves to Proof keeping its counters; from Direction refused", () => {
   const s = ok(move(at({ at: WAIT, from: "contract", triage: 1 }), "proof"));
   assert.equal(s.at, "proof");
   assert.equal(s.from, undefined);
   assert.equal(s.triage, 1);
   assert.match(move(at({ at: WAIT, from: "direction" }), "proof").error ?? "", /refused/);
-  assert.match(move(at({ at: "contract" }), "proof").error ?? "", /refused/);
+});
+
+test("#340: the machine has Contract → Proof and Design → Proof (the small route too); the outside rules hold them (flow-task.outside.test.js)", () => {
+  for (const from of ["contract", "design"]) assert.equal(ok(move(at({ at: from }), "proof")).at, "proof", from); // prettier-ignore
+  assert.equal(ok(move(at({ at: "contract", route: "small" }), "proof")).at, "proof");
+  assert.match(move(at({ at: "triage" }), "proof").error ?? "", /refused/);
+});
+
+test("#340: the title ends with the skipped steps; a row with none keeps its title", () => {
+  const s = at({ at: "proof" });
+  assert.equal(title({ ...s, skippedSteps: ["design", "plan"] }), `${title(s)} · code skipped Design, Plan`); // prettier-ignore
+  assert.equal(title({ ...s, skippedSteps: ["plan"] }).endsWith(" · code skipped Plan"), true);
+  assert.equal(title({ ...s, skippedSteps: [] }), title(s));
 });
 
 test("every step after Design may go back to Design directly (#153); Design and earlier may not", () => {

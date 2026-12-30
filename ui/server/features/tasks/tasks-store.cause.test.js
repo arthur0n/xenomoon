@@ -15,6 +15,8 @@ const scratch = realpathSync(testTempDir("xeno-store-cause-"));
 process.env.GAME_DIR = scratch;
 const store = await import("./tasks-store.js");
 const { causeOf } = await import("./tasks-store.cause.js");
+const { useOutsideCheck } = await import("./tasks-store.outside.js");
+const { skippedOf } = await import("./flow-task.outside.js");
 
 /** @typedef {import("../../../lib/types.js").Task} Task */
 const dir = path.join(scratch, ".xenomoon");
@@ -147,6 +149,53 @@ test("today's path: Contract → Design reads no contract, and Build stays close
   assert.equal(fromContract("design", d).error, undefined);
   assert.equal(d.seen.reads, 0);
   assert.equal(board()[0]?.flow?.at, "design");
+});
+
+/** #84 at `at` in a project built outside the hub when `outside` (#340), with a landing check that
+ * finds its commit (`landed`) or none. @param {string} at @param {boolean} outside @param {boolean} landed */
+function early(at, outside, landed) {
+  atContract(false);
+  const flow = { issue: "84", at, triage: 0, fix: 0, prFix: 0, v: 2 };
+  writeFileSync(tasksFile, JSON.stringify([{ id: "t1", title: "#84", owner: "agent", status: "in_progress", kind: "flow", created: NOW, flow }]) + "\n"); // prettier-ignore
+  writeFileSync(
+    path.join(dir, "settings.json"),
+    JSON.stringify(outside ? { build: "outside" } : {}),
+  );
+  useOutsideCheck(
+    landed
+      ? (_i, s) => ({ ready: true, outside: { repo: scratch, ref: "main", sha: "a".repeat(40) }, skippedSteps: skippedOf(s, NOW) }) // prettier-ignore
+      : () => ({ ready: false, missing: "no commit of #84 on main" }),
+  );
+}
+
+test("#340 outside: Contract and Design → Proof with the contract and the commit on main, the skipped steps stored and named", () => {
+  for (const at of ["contract", "design"]) {
+    early(at, true, true);
+    const r = fromContract("proof", bodyDeps(CONTRACT));
+    assert.equal(r.error, undefined, r.error);
+    const t = board()[0];
+    assert.deepEqual([t?.flow?.at, t?.flow?.skippedSteps], ["proof", ["design", "plan"]], at);
+    assert.ok(t?.title.endsWith(" · code skipped Design, Plan"), t?.title);
+    assert.match(r.info ?? "", /code skipped Design, Plan/);
+  }
+});
+
+test("#340 outside: refused with no contract (its contract comes first), and with no commit on main", () => {
+  early("design", true, true);
+  const none = fromContract("proof", bodyDeps("the original text"));
+  assert.match(none.error ?? "", /#84 goes from Design to Proof only once its contract is the issue body \(its contract comes first\), and it has no contract/); // prettier-ignore
+  assert.equal(board()[0]?.flow?.at, "design");
+  early("contract", true, false);
+  assert.match(fromContract("proof", bodyDeps(CONTRACT)).error ?? "", /no commit of #84 on main/);
+  assert.equal(board()[0]?.flow?.at, "contract");
+});
+
+test("#340 a project built in the hub: Contract → Proof is refused, with no read of the issue", () => {
+  early("contract", false, true);
+  const d = bodyDeps(CONTRACT);
+  assert.match(fromContract("proof", d).error ?? "", /only for a project built outside the hub/);
+  assert.equal(d.seen.reads, 0);
+  assert.equal(board()[0]?.flow?.at, "contract");
 });
 
 test("today's path: an issue with no route goes to Direction with no record read", () => {

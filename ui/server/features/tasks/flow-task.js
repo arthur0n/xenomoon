@@ -13,6 +13,7 @@ import {
   countsText,
   fromLegacyTitle,
   move,
+  skippedWords,
   start,
   title as flowTitle,
   where as placeOf,
@@ -239,8 +240,10 @@ export function flowLine(s, placed, done, rules = {}) {
   const list = (/** @type {FlowNextMove[]} */ ms) => ms.map(moveText).join("; ") || "none";
   const doc = next.doc ? ` Doc: ${next.doc}.` : "";
   const owner = holdNote(s.at, rules);
+  // The steps an outside landing skipped (#340): they did not happen.
+  const skipped = skippedWords(s);
   return (
-    `${label} ${where} (triage ${s.triage}/${TRIAGE_LIMIT}, ${countsText(s)}). ` +
+    `${label} ${where} (triage ${s.triage}/${TRIAGE_LIMIT}, ${countsText(s)}${skipped ? `, ${skipped}` : ""}). ` +
     `May stop: ${next.mayStop ? "yes" : "no"}. Next: ${list(next.forward)}. ` +
     `Way out: ${list(next.wayOut)}.${owner}${publishNote(s)}${doc}`
   );
@@ -443,15 +446,15 @@ export function flowRules(current, res, issue, opts = {}) {
   const held = hold(current, res, opts);
   if (held !== res) return held;
   const to = res.state.at;
-  /** @type {ReturnType<typeof moveMissing>} */
-  const { missing, landing, outside, dropped } =
+  /** @type {ReturnType<typeof moveMissing> & { skippedSteps?: string[] }} */
+  const { missing, landing, outside, dropped, skippedSteps } =
     outsideGate(current, to, issue, opts) ??
     moveMissing(current, `${current.at}>${to}`, issue, opts);
   if (missing)
     return {
       error: `op "flow" refused: the move ${DISPLAY_NAMES[current.at] ?? current.at} → ${DISPLAY_NAMES[to] ?? to} is refused for ${issueLabel(issue)}: ${missing}`,
     };
-  const landed = withLanding(dropped ? { ...res, dropped } : res, landing, outside);
+  const landed = withLanding(dropped ? { ...res, dropped } : res, landing, outside, skippedSteps);
   const drop = dropsOf(current, to);
   if (!drop) return landed;
   return { ...landed, state: applyDrop(/** @type {FlowState} */ (landed.state), drop) };

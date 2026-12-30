@@ -211,7 +211,68 @@ test("projects inside: a spread or a computed value in an entry, also nested, is
   assert.match(why(`{ test: { ...limits } }`), /an entry has a spread inside/);
   assert.match(why(`{ test: { pool: { deep: { ...more } } } }`), /an entry has a spread inside/);
   assert.match(why(`{ test: limits }`), /an entry has a value computed in code/);
-  assert.match(why(`defineProject({ test: { name: pick() } })`), /computed in code/);
+  assert.match(why(`defineProject({ test: { pool: pick() } })`), /computed in code/);
+});
+
+test("projects inside: code where no limit can come from (exclude, include, name, plugins) keeps the top limit", () => {
+  const entry = `{ plugins: [react()], test: { name: pick(), exclude: [...configDefaults.exclude, 'x'], include: [\`\${root}/**\`], environment: env } }`; // prettier-ignore
+  const l = vitestConfigLimit(vitest(`maxWorkers: 4, projects: [${entry}]`), 4);
+  assert.equal(/** @type {{ n: number }} */ (l).n, 4);
+  const why = (/** @type {string} */ e) =>
+    String(/** @type {{ why?: string }} */ (vitestConfigLimit(vitest(`maxWorkers: 4, projects: [${e}]`), 4)).why); // prettier-ignore
+  assert.match(why(`{ ...shared }`), /spread inside/);
+  assert.match(why(`{ test }`), /computed in code/);
+});
+
+test("projects inside: no top limit and plain entries with none warns, also with code in exclude", () => {
+  const entry = `{ test: { name: "unit", exclude: [...configDefaults.exclude, "e2e/**"] } }`;
+  assert.equal(vitestConfigLimit(vitest(`projects: [${entry}]`), 4).kind, "none");
+  const found = findings("tw-nolimit-", {
+    "package.json": JSON.stringify({ scripts: { test: "vitest run" } }),
+    "vitest.config.js": `export default defineConfig({ test: { exclude: [...configDefaults.exclude], projects: [${entry}] } });`, // prettier-ignore
+  });
+  assert.deepEqual(found, { uncapped: ["vitest.config.js"], unknown: [] });
+  const provide = `{ test: { name: "b", provide: { ...metadata } } }`;
+  assert.equal(vitestConfigLimit(vitest(`projects: [${provide}]`), 4).kind, "none");
+});
+
+test("a package-manager call sent to another package or folder is not this package's script: no circle, no line", () => {
+  const scripts = {
+    test: "pnpm --filter alpha-app test",
+    "test:a": "pnpm -F alpha-app run test",
+    "test:b": "npm test -w packages/x",
+    "test:c": "npm run test --workspace=packages/x",
+    "test:d": "yarn workspace alpha-app test",
+    "test:e": "pnpm -r test",
+    "test:f": "pnpm -C packages/x test",
+    "test:g": "npm --prefix packages/x test",
+  };
+  const found = findings("tw-away-", { "package.json": JSON.stringify({ scripts }) });
+  assert.deepEqual(found, { uncapped: [], unknown: [] });
+});
+
+test("a script reached by the walk is followed through its package-manager call to any script of the package", () => {
+  const scripts = {
+    test: "npm run test:unit",
+    "test:unit": "npm run unit",
+    unit: "vitest run --maxWorkers=4",
+    "test:b": "npm run test:build",
+    "test:build": "npm run build",
+    build: "vite build",
+  };
+  const found = findings("tw-reached-", { "package.json": JSON.stringify({ scripts }) });
+  assert.deepEqual(found, {
+    uncapped: [],
+    unknown: [
+      'package.json script "test:b" (it starts test:build: it starts build, which runs no test tool)', // prettier-ignore
+    ],
+  });
+});
+
+test("a call to a script that is no test script is not followed; the script's own program file is named", () => {
+  const scripts = { "test:smoke": "npm run build && node smoke.test.js", build: "node build.js" };
+  const found = findings("tw-build-", { "package.json": JSON.stringify({ scripts }) });
+  assert.deepEqual(found.unknown, ['package.json script "test:smoke" (a program file starts the tests)']); // prettier-ignore
 });
 
 test("test scripts that call each other through the package manager are followed like a bare name", () => {
@@ -227,7 +288,6 @@ test("test scripts that call each other through the package manager are followed
   assert.deepEqual(found.unknown, [
     'package.json script "test" (the test scripts call each other in a circle (test → test:other → test))', // prettier-ignore
     'package.json script "test:other" (the test scripts call each other in a circle (test:other → test → test:other))', // prettier-ignore
-    'package.json script "test:b" (it starts build, which runs no test tool)',
   ]);
   assert.deepEqual(found.uncapped, []);
 });
@@ -237,7 +297,7 @@ test("projects inside: only a plain literal entry is read; a parenthesised value
     String(/** @type {{ why?: string }} */ (vitestConfigLimit(vitest(`maxWorkers: 4, projects: [${entry}]`), 4)).why); // prettier-ignore
   assert.match(why(`{ test: (limits) }`), /an entry has a value computed in code/);
   assert.match(why(`{ test: { limits } }`), /an entry has a value computed in code/);
-  assert.match(why("{ test: { name: `a-${x}` } }"), /an entry has a value computed in code/);
+  assert.match(why("{ test: { pool: `a-${x}` } }"), /an entry has a value computed in code/);
   const plain =
     "{ test: { name: `a`, include: [\"src/**\", 'x'], retry: -1, ui: false, x: null } }";
   assert.equal(/** @type {{ n: number }} */ (vitestConfigLimit(vitest(`maxWorkers: 4, projects: [${plain}]`), 4)).n, 4); // prettier-ignore

@@ -57,9 +57,15 @@ test("the read-only option: --read-only and --read-only=true; any other form is 
 
 test("the read-only option: `npm run doctor <folder> --read-only` without `--` reaches doctor only as npm_config_read_only, and counts", () => {
   assert.deepEqual(readOnlyFlag(["/w/alpha-app"], { npm_config_read_only: "true" }), { readOnly: true }); // prettier-ignore
-  assert.deepEqual(readOnlyFlag(["/w/alpha-app"], { npm_config_read_only: "" }), { readOnly: false }); // prettier-ignore
   const r = readOnlyFlag(["/w/alpha-app"], { npm_config_read_only: "false" });
   assert.ok("refuse" in r && /write --read-only/.test(r.refuse));
+});
+
+test("the read-only option: npm passes --read-only=false as an empty npm_config_read_only, which is refused; only an absent one is not asked", () => {
+  const r = readOnlyFlag(["/w/alpha-app"], { npm_config_read_only: "" });
+  assert.ok("refuse" in r, "an empty variable is npm's false");
+  assert.match(r.refuse, /"--read-only=false" is not an option/);
+  assert.deepEqual(readOnlyFlag(["/w/alpha-app"], {}), { readOnly: false });
 });
 
 test("project present: the hub's rule, so a project of several repos passes; a broken list says so", () => {

@@ -395,28 +395,53 @@ function startedByFile(ctx, name, value) {
   return /^test(?:$|:)/.test(name) ? chainWhy(ctx, name, value, new Set([name])) : null;
 }
 
-/** The scripts of the package a script calls: through the package manager (`npm run x`,
- * `npm test`, `pnpm x`, `yarn x`), or by a bare word that is the name of another test script.
- * Also whether it calls the package manager at all. @param {PkgCtx} ctx @param {string} name
- * @param {string} value */
-function scriptRefs(ctx, name, value) {
+/** A package-manager option or command that sends the call to another package or folder. */
+const AWAY = /^(?:--filter|-F|-w|--workspaces?|-ws|-r|--recursive|-C|--dir|--prefix|--cwd|workspaces?)(?:=|$)/; // prettier-ignore
+const TEST_NAME = /^test(?:$|:)/;
+
+/** The test scripts (`test`, `test:*`) of this package a script calls: through the package
+ * manager (`npm run test:x`, `npm test`, `pnpm test:x`, `yarn test:x`), or by a bare word that
+ * names one (`node run-checks.js test:run`). A call to any other script starts no tests and is
+ * not followed. A package-manager call sent to another package or folder (`pnpm --filter x
+ * test`, `npm test -w x`, `yarn workspace x test`, `pnpm -r test`) is not followed either, and
+ * its words name nothing here: `away` says one was seen. `reached`: a script the walk came to
+ * from another; its package-manager call to any script of this package is followed (it may be
+ * the one that runs the tool). @param {PkgCtx} ctx @param {string} name @param {string} value
+ * @param {boolean} [reached] */
+function scriptRefs(ctx, name, value, reached = false) {
   const scripts = /** @type {Record<string, unknown>} */ (ctx.pkg.scripts ?? {});
-  const viaManager =
-    [...value.matchAll(/\b(?:npm|pnpm|yarn|bun)\s+(?:run(?:-script)?\s+)?([\w:.-]+)/g)] // prettier-ignore
-      .map((m) => m[1] ?? "")
-      .filter((w) => w in scripts);
-  const bare = value.split(/\s+/).filter((w) => w !== name && /^test(?:$|:)/.test(w) && w in scripts); // prettier-ignore
-  return { refs: [...new Set([...viaManager, ...bare])], manager: /\b(?:npm|pnpm|yarn|bun)\s+\S/.test(value) }; // prettier-ignore
+  const isRef = (/** @type {string | undefined} */ w) => Boolean(w && TEST_NAME.test(w) && w in scripts); // prettier-ignore
+  const isCall = (/** @type {string | undefined} */ w) => Boolean(w && (reached ? w in scripts : isRef(w))); // prettier-ignore
+  /** @type {string[]} */
+  const refs = [];
+  let away = false;
+  for (const seg of value.split(/\s*(?:&&|\|\||;|\|)\s*/)) {
+    const words = envOf(seg).cmd.trim().split(/\s+/);
+    if (!/^(?:npm|pnpm|yarn|bun)$/.test(words[0] ?? "")) {
+      refs.push(...words.filter((w) => w !== name && isRef(w)));
+      continue;
+    }
+    const own = words.slice(1, words.includes("--") ? words.indexOf("--") : undefined);
+    if (own.some((w) => AWAY.test(w))) {
+      away = true;
+      continue;
+    }
+    const plain = own.filter((w) => !w.startsWith("-"));
+    const target = /^run(?:-script)?$/.test(plain[0] ?? "") ? plain[1] : plain[0];
+    if (isCall(target)) refs.push(target ?? "");
+  }
+  return { refs: [...new Set(refs)], away };
 }
 
 /** The walk of startedByFile: each script called is followed with a visited set. A call that
  * ends in a script running a test tool is judged on that script's own line (null); a circle,
- * or ends that run no test tool or start a file, are the reason. A package-manager call to a
- * script outside this package is not followed (null). @param {PkgCtx} ctx @param {string} name
- * @param {string} value @param {Set<string>} visited @returns {string | null} */
-function chainWhy(ctx, name, value, visited) {
+ * or ends that run no test tool or start a file, are the reason. With no such call, the
+ * script's own program or shell file is the reason. @param {PkgCtx} ctx @param {string} name
+ * @param {string} value @param {Set<string>} visited @param {boolean} [reached] see scriptRefs
+ * @returns {string | null} */
+function chainWhy(ctx, name, value, visited, reached = false) {
   const scripts = /** @type {Record<string, unknown>} */ (ctx.pkg.scripts ?? {});
-  const { refs, manager } = scriptRefs(ctx, name, value);
+  const { refs } = scriptRefs(ctx, name, value, reached);
   /** @type {string | null} */
   let first = null;
   for (const ref of refs) {
@@ -424,7 +449,7 @@ function chainWhy(ctx, name, value, visited) {
     if (!why) return null;
     first ??= why;
   }
-  if (first || manager) return first;
+  if (first) return first;
   if (/\b(?:node|tsx)\s+\S+\.[cm]?[jt]s\b/.test(value)) return "a program file starts the tests";
   if (/(?:^|[\s;&|(])\S*\.sh(?:\s|$|[;&|)])/.test(value)) return "a shell file starts the tests";
   return null;
@@ -437,10 +462,10 @@ function refWhy(ctx, ref, next, visited) {
   if (visited.has(ref)) return `${CIRCLE} (${[...visited, ref].join(" → ")})`;
   if (isTestScript(ctx, next, 1)) return null; // judged on its own line
   if (typeof next !== "string") return `it starts ${ref}, which cannot be read`;
-  const why = chainWhy(ctx, ref, next, new Set([...visited, ref]));
+  const why = chainWhy(ctx, ref, next, new Set([...visited, ref]), true);
   if (!why) {
-    const { refs, manager } = scriptRefs(ctx, ref, next);
-    return refs.length || manager ? null : `it starts ${ref}, which runs no test tool`;
+    const { refs, away } = scriptRefs(ctx, ref, next, true);
+    return refs.length || away ? null : `it starts ${ref}, which runs no test tool`;
   }
   return why.startsWith(CIRCLE) ? why : `it starts ${ref}: ${why}`;
 }

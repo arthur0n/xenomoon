@@ -6,7 +6,7 @@
 // Vitest (its published code, 3.2.7, 4.1.12, 5.1.2): up to 3 the pool option wins over
 // maxWorkers; from 4 pool options are ignored.
 import { maskSource } from "./check-plugin-paths.js";
-import { objectLiteralWhy } from "./doctor-test-workers.literal.js";
+import { entryWhy } from "./doctor-test-workers.literal.js";
 
 /** @typedef {{ kind: "value", n: number, text: string } | { kind: "none" }
  *   | { kind: "unknown", why: string }} Limit
@@ -231,10 +231,18 @@ function keysIn(code, from, to) {
   }));
 }
 
-/** Whether options may come from another file: mergeConfig, extends, preset, or a spread of a
- * name. @param {string} code */
-const borrows = (code) =>
-  /\bmergeConfig\s*\(|\b(?:extends|preset)\s*:|\.\.\.\s*[\w$.]+(?![\w$.]*\s*\()/.test(code);
+/** Whether options in code[from, to) may come from another file: mergeConfig, extends, preset,
+ * or a spread of a name into an object (a spread into an array, `exclude: [...x]`, sets no
+ * option). `skip`: a span left out (the projects list, read by its own rule).
+ * @param {string} code @param {number} [from] @param {number} [to] @param {Span | null} [skip] */
+function borrows(code, from = 0, to = code.length, skip = null) {
+  const seen = skip ? code.slice(0, skip.start) + " ".repeat(skip.end - skip.start) + code.slice(skip.end) : code; // prettier-ignore
+  const part = seen.slice(from, to);
+  if (/\bmergeConfig\s*\(|\b(?:extends|preset)\s*:/.test(part)) return true;
+  for (const m of part.matchAll(/\.\.\.\s*[\w$.]+(?![\w$.]*\s*\()/g))
+    if (code[enclosingOpen(code, from + (m.index ?? 0))] === "{") return true;
+  return false;
+}
 
 /** The last limit among `hits` with one of `keys`, or null. @param {string} code
  * @param {Map<number, Literal>} strings @param {Hit[]} hits @param {string[]} keys
@@ -305,7 +313,7 @@ function projectsWhy(code, strings, span) {
   for (const { text: t, start } of entriesOf(code, span.start)) {
     if (/^["'`]/.test(t)) return why("an entry is a config file");
     if (t.startsWith("...")) return why("an entry is spread from code");
-    const notPlain = objectLiteralWhy(code, strings, start, start + t.length);
+    const notPlain = entryWhy(code, strings, start, start + t.length);
     if (notPlain) return why(notPlain);
     if (/\bextends\s*:\s*(?!true\b)/.test(t)) return why("an entry extends another config");
     if (OWN_LIMIT.test(t)) return why("an entry sets its own limit");
@@ -339,7 +347,7 @@ export function vitestConfigLimit(src, major) {
   const pool = poolOf(code, strings, hits, major ?? 4);
   const found = limitInTest(code, strings, hits, major, pool);
   if (found) return found.kind === "unknown" ? found : { ...found, pool };
-  if (borrows(code.slice(at, end)) || /\bmergeConfig\s*\(/.test(code))
+  if (borrows(code, at, end, span) || /\bmergeConfig\s*\(/.test(code))
     return /** @type {Limit} */ (FROM_ELSEWHERE);
   return { kind: "none", pool };
 }

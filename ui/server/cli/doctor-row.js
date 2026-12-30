@@ -15,13 +15,15 @@ export const READ_ONLY_FLAG = "--read-only";
  * that looks like it (`--read-only=false`, `--readonly`, `--read_only`) is refused before
  * anything is resolved or written, so a typo never becomes a writing run.
  * `npm run doctor <folder> --read-only` without `--` does not hand the word on: npm keeps it and
- * sets `npm_config_read_only` (npm 11), so that variable counts as the option too.
+ * sets `npm_config_read_only` (npm 11), so that variable counts as the option too. npm writes
+ * a false value as an empty text (@npmcli/config lib/set-envs.js), so `--read-only=false` and
+ * `--no-read-only` arrive as "": refused like a typo. Only an absent variable means "not asked".
  * @param {string[]} argv @param {Record<string, string | undefined>} [env]
  * @returns {{ readOnly: boolean } | { refuse: string }} */
 export function readOnlyFlag(argv, env = process.env) {
   const npmFlag = env["npm_config_read_only"];
-  if (npmFlag !== undefined && npmFlag !== "" && npmFlag !== "true")
-    return { refuse: `doctor: "--read-only=${npmFlag}" is not an option — write ${READ_ONLY_FLAG} for a run that writes nothing. Nothing was checked.` }; // prettier-ignore
+  if (npmFlag !== undefined && npmFlag !== "true")
+    return { refuse: `doctor: "--read-only=${npmFlag || "false"}" is not an option — write ${READ_ONLY_FLAG} for a run that writes nothing. Nothing was checked.` }; // prettier-ignore
   let readOnly = npmFlag === "true";
   for (const a of argv) {
     if (a === READ_ONLY_FLAG || a === `${READ_ONLY_FLAG}=true`) readOnly = true;

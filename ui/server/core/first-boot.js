@@ -19,6 +19,7 @@ import {
   writeProjectSettings,
 } from "../../lib/project-settings.js";
 import { readSpendAnswer } from "../../lib/spend-answer.js";
+import { startSetupChat } from "../../lib/own-folder-changes.js";
 import { features } from "./feature-port.js";
 
 /** @typedef {import("@anthropic-ai/claude-agent-sdk").SDKUserMessage} SDKUserMessage */
@@ -68,7 +69,8 @@ const userTurn = (text) => ({
 
 /** The setup deps: the project folder and its onboarded flag (read and flipped in that folder's
  * settings; config.js getOnboarded/markOnboarded are the same calls on PROJECT_DIR).
- * @typedef {{ projectDir?: string, onboarded?: () => boolean, mark?: () => void }} SetupDeps */
+ * `chat`: the session the setup runs in (#334).
+ * @typedef {{ projectDir?: string, onboarded?: () => boolean, mark?: () => void, chat?: { id?: string | null, setupChat?: boolean } }} SetupDeps */
 
 /** Project folders whose setup this server process started: the flag write is best-effort, so a
  * failed write still starts the setup only once per process. @type {Set<string>} */
@@ -104,6 +106,10 @@ export function startSetup(push, deps = {}) {
   // skill — a model that cannot resolve the skill would otherwise skip onboarding permanently.
   started.add(projectDir);
   mark();
+  // The setup chat (#334): its files of the repo's own folder change after the owner's yes on a
+  // card, with no issue. Its SDK id is kept now, or when the SDK names it (connection.js).
+  if (deps.chat) deps.chat.setupChat = true;
+  startSetupChat(projectDir, deps.chat?.id ?? null);
   push(userTurn(onboardingText()));
   return true;
 }

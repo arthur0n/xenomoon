@@ -11,16 +11,20 @@ import {
   readdirSync,
 } from "node:fs";
 import path from "node:path";
-import { CLIENT_LIBRARY_DIR } from "../../lib/library-paths.js";
+import { CLIENT_LIBRARY_DIR, INTERNAL_LIBRARY_DIR } from "../../lib/library-paths.js";
 import { projectLogDir } from "../../lib/project-paths.js";
 
 /** The one home of the ignore rules, in the order ensureIgnores writes them.
- * @param {boolean} materializes @returns {string[]} */
-function requiredIgnores(materializes) {
+ * @param {boolean} materializes @param {boolean} [install] the install, never a server start
+ * @returns {string[]} */
+function requiredIgnores(materializes, install = false) {
   // Always ignored: every domain writes session/task/autonomous state into <project>/.xenomoon/.
   const need = [".xenomoon/", ".claude/projects/"];
   // Materialize domains also drop working files (tools/, library/, …) into the project tree.
   if (materializes) need.push("/tools/", "/library", "/x-shared-assets", "/transcripts/");
+  // Only the install ignores the internal library (#334): a project already set up is not changed
+  // by a server start.
+  if (install) need.push(`${INTERNAL_LIBRARY_DIR}/`);
   return need;
 }
 
@@ -29,10 +33,11 @@ function requiredIgnores(materializes) {
  * writes for EVERY domain) is ALWAYS ignored, so temp tasks never land in the project's repo;
  * materialize domains add their working dirs too. The domain lock itself is intentionally NOT
  * ignored: it is committed with the project. Throws on a write failure (`forge new` must fail
- * loudly). @param {string} dir @param {boolean} materializes @returns {number} rules added */
-function ensureIgnores(dir, materializes) {
+ * loudly). `install`: the install also ignores the internal library (#334).
+ * @param {string} dir @param {boolean} materializes @param {boolean} [install] @returns {number} rules added */
+function ensureIgnores(dir, materializes, install = false) {
   const file = path.join(dir, ".gitignore");
-  const need = requiredIgnores(materializes);
+  const need = requiredIgnores(materializes, install);
   let cur = "";
   try {
     cur = readFileSync(file, "utf8");

@@ -27,8 +27,10 @@ import { readTasks, writeFlowRecord } from "../features/tasks/tasks-store.js";
 import { postRecordComments } from "../features/tasks/record-comments.js";
 import { editRecordOutside } from "../features/tasks/record-comments.edit.js";
 import { readBuildOutside } from "../../lib/project-settings.js";
+import { ownFolderLibrary } from "../../lib/own-folder-changes.js";
 import { DOMAIN_PLUGIN_DIR, PROJECT_DIR } from "../core/config.js";
 import { findByKey } from "../core/registry.js";
+import { askSetupYes } from "../core/own-folder-gate.js";
 import { toolIssueScope } from "./issue-ctx.js";
 import { guardHeld } from "./held-guard.js";
 
@@ -96,6 +98,17 @@ export function buildUiServer({ waitFor, callers, send, hermesPush, disarm, log,
           buildOutside: () => readBuildOutside(PROJECT_DIR),
           postRecords: (issue) => postRecordComments(issue),
           editOutside: (input, write) => editRecordOutside(input, write),
+          // A client record with no issue in the setup chat or on the owner's order (#334).
+          ownFolder: (repo) => ownFolderLibrary(PROJECT_DIR, findByKey(key ?? null)?.id, repo),
+          // The setup chat's card before such a write, the one the edit gate asks.
+          askOwnFolder: (input) =>
+            askSetupYes({
+              toolName: "mcp__ui__library",
+              input,
+              agent: input._by ?? "main",
+              autonomous: findByKey(key ?? null)?.session.autonomousActive === true,
+              waitFor,
+            }),
         }),
       ],
       key,

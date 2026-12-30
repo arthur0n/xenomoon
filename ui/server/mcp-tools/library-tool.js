@@ -41,6 +41,10 @@ import { holdAction, issueChangeDir } from "./library-tool.hold.js";
  * @property {import("./library-tool.hold.js").HoldDeps["postRecords"]} [postRecords]  after a hold: post the record comments
  * @property {(input: LibraryInput, write: (root: string) => string[]) => { text: string } | { refused: string }} [editOutside]
  *   an outside client amend or replace: `write` runs the action on a library root (record-comments.edit.js)
+ * @property {(repo: string | undefined) => import("../../lib/own-folder-changes.js").OwnFolderLibrary} [ownFolder]
+ *   a client record with no issue (#334): the repo's own folder in the setup chat or on the owner's order, else null
+ * @property {(input: LibraryInput) => Promise<string | null>} [askOwnFolder]  the setup chat's card
+ *   (own-folder-gate.js askSetupYes) before such a write: null on the owner's yes, else the refusal
  */
 /**
  * @typedef {object} LibraryInput
@@ -57,6 +61,10 @@ import { holdAction, issueChangeDir } from "./library-tool.hold.js";
 
 export const ACTIONS = /** @type {const} */ (["new", "amend", "replace", "search", "land"]);
 
+/** The refusal when the change in the repo's own folder cannot be listed (#334). */
+const OWN_LIST_UNSAVED =
+  "the change could not be listed (another process holds the list of the repo's own folder changes): nothing was written; try again";
+
 /** @param {string} text @returns {Result} */
 const fail = (text) => ({
   content: [{ type: "text", text: `library refused: ${text}` }],
@@ -70,11 +78,15 @@ const fail = (text) => ({
 function place(input, deps) {
   const at = issueChangeDir(input.issue, deps);
   if ("refused" in at) return at.refused;
-  return placeRecord(
+  // A client record with no issue, in the setup chat or on the owner's order (#334): the repo's own folder.
+  const own = !at.changeDir && input.audience === "client" && (input.issue === undefined || input.issue === "") ? deps.ownFolder?.(input.repo) : null; // prettier-ignore
+  if (own && "refused" in own) return { ownRefused: own.refused };
+  const placed = placeRecord(
     input.audience,
-    { projectDir: deps.projectDir, changeDir: at.changeDir },
+    { projectDir: deps.projectDir, changeDir: own ? own.dir : at.changeDir },
     "a client record needs the issue's change folder: give `issue`, the number of an issue whose change has its folder",
   );
+  return typeof placed === "string" || !own ? placed : { ...placed, listOwn: own.list };
 }
 
 /** The challenge in the tool's words, or null. @param {LibraryInput} i */
@@ -189,6 +201,22 @@ function graphLine(dir, deps) {
   }
 }
 
+/** The result of a call that writes no record here: an unknown action, `search`, `land`; else null.
+ * @param {LibraryInput} input @param {LibraryDeps} deps @returns {Result | null} */
+function notAWrite(input, deps) {
+  if (!ACTIONS.some((a) => a === input.action))
+    return fail(`\`action\` must be one of ${ACTIONS.join(", ")}`);
+  if (input.action === "search") {
+    const found = searchLibraries(input, deps);
+    return found.refused ? fail(found.text) : { content: [{ type: "text", text: found.text }] };
+  }
+  if (input.action === "land") {
+    const res = landAction(input, deps, (dir) => graphLine(dir, deps));
+    return "refused" in res ? fail(res.refused) : { content: [{ type: "text", text: res.text }] };
+  }
+  return null;
+}
+
 /**
  * The tool's work: refuse, or write through record-ops, check the root, undo a write that added a
  * problem (a problem already there before the write never undoes it). Never throws.
@@ -196,23 +224,18 @@ function graphLine(dir, deps) {
  */
 export function runLibrary(input, deps) {
   try {
-    if (!ACTIONS.some((a) => a === input.action))
-      return fail(`\`action\` must be one of ${ACTIONS.join(", ")}`);
-    if (input.action === "search") {
-      const found = searchLibraries(input, deps);
-      return found.refused ? fail(found.text) : { content: [{ type: "text", text: found.text }] };
-    }
-    if (input.action === "land") {
-      const res = landAction(input, deps, (dir) => graphLine(dir, deps));
-      return "refused" in res ? fail(res.refused) : { content: [{ type: "text", text: res.text }] };
-    }
+    const other = notAWrite(input, deps);
+    if (other) return other;
     const by = input._by ? `agent:${input._by}` : deps.by;
     const outside = outsideWrite(input, deps, by);
     if (outside) return outside;
     const at = place(input, deps);
     if (typeof at === "string") return holds(input) ? holdResult(input, deps, by) : fail(at);
+    if ("ownRefused" in at) return fail(String(at.ownRefused));
     const bad = inputRefusal(input);
     if (bad) return fail(bad);
+    // Listed before the write: a change that cannot be listed is not made (#334).
+    if ("listOwn" in at && !at.listOwn()) return fail(OWN_LIST_UNSAVED);
     const done = checkedWrite(at.root, () => runAction(input, at.root, by), deps.checkRoot);
     if ("refused" in done) return fail(done.refused);
     const shown = done.wrote.map((r) => path.relative(at.base, path.join(at.root, `${r}.md`)));
@@ -223,6 +246,21 @@ export function runLibrary(input, deps) {
   } catch (e) {
     return fail(e instanceof Error ? e.message : String(e));
   }
+}
+
+/** One call of the tool: a client write with no issue that the setup chat makes in the repo's own
+ * folder asks the owner's yes first, one card for the record, its index and its log (#334); under
+ * the owner's order no card. @param {LibraryInput} input @param {LibraryDeps} deps
+ * @returns {Promise<Result>} */
+export async function libraryCall(input, deps) {
+  const write = ["new", "amend", "replace"].includes(input.action) && input.audience === "client";
+  const noIssue = input.issue === undefined || input.issue === "";
+  if (write && noIssue && deps.askOwnFolder && !deps.buildOutside?.() && !inputRefusal(input)) {
+    const own = deps.ownFolder?.(input.repo);
+    const no = own && "setup" in own && own.setup ? await deps.askOwnFolder(input) : null;
+    if (no) return fail(no);
+  }
+  return runLibrary(input, deps);
 }
 
 /** @param {LibraryDeps} deps */
@@ -272,6 +310,6 @@ export function makeLibraryTool(deps) {
       repo: text.optional().describe("A held client `new`: the repo (workspace child) it lands in"),
       _by: text.optional().describe("internal — server-set; ignore"),
     },
-    async (input) => runLibrary(input, deps),
+    async (input) => libraryCall(input, deps),
   );
 }

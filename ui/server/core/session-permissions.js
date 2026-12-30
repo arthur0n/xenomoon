@@ -24,6 +24,7 @@ import { ancestryOf } from "./session-stream-tracker.js";
 import { bareAgent } from "../../lib/consequential.js";
 import { mainCheckoutEditDeny } from "../../lib/main-checkout-edit.js";
 import { libraryRecordDeny } from "../../lib/library-paths.js";
+import { ownFolderGate } from "./own-folder-gate.js";
 import { RESTART_SUB_REFUSED } from "../../lib/question-preset.js";
 
 /** @typedef {import("../../lib/types.js").OutMsg} OutMsg */
@@ -353,8 +354,8 @@ function callerGate(toolName, caller, input) {
 
 /** A sub-agent's edit of a file in the main checkout of a project built in worktrees: the deny
  * result, else null (ui/lib/main-checkout-edit.js). @param {string} toolName @param {unknown} input
- * @param {Caller} caller */
-function mainCheckoutGate(toolName, input, caller) {
+ * @param {Caller} caller @param {string | null | undefined} chat the chat's SDK id (#334) */
+function mainCheckoutGate(toolName, input, caller, chat) {
   if (!caller.sub || !input || typeof input !== "object") return null;
   const { file_path, notebook_path } = /** @type {{ file_path?: unknown, notebook_path?: unknown }} */ (input); // prettier-ignore
   const msg = mainCheckoutEditDeny({
@@ -362,6 +363,7 @@ function mainCheckoutGate(toolName, input, caller) {
     filePath: file_path ?? notebook_path,
     projectDir: PROJECT_DIR,
     isSubagent: true,
+    session: chat,
   });
   return msg ? deny(msg) : null;
 }
@@ -419,14 +421,15 @@ function libraryRecordGate(toolName, input) {
 /** The refusals that come before every allow: a sub-agent's edit of the main checkout, any agent's
  * edit of a library record, then a new agent under the pause.
  * @param {string} toolName @param {unknown} input @param {Caller} caller
- * @param {() => { since: string } | null} pausedNow */
-const earlyGate = (toolName, input, caller, pausedNow) =>
-  mainCheckoutGate(toolName, input, caller) ??
+ * @param {() => { since: string } | null} pausedNow @param {string | null | undefined} chat the chat's SDK id */
+const earlyGate = (toolName, input, caller, pausedNow, chat) =>
+  mainCheckoutGate(toolName, input, caller, chat) ??
   libraryRecordGate(toolName, input) ??
   pauseGate(toolName, pausedNow);
 
 /**
- * @param {{ session: SessionState, sessionAllowed: Set<string>, waitFor: WaitFor, log: (dir: string, obj: OutMsg) => void, agentByTool: Map<string, string>, callers: CallerQueue, pausedNow?: () => { since: string } | null }} deps
+ * `chatId`: the chat's SDK id, for a file of the repo's own folder (#334, own-folder-gate.js).
+ * @param {{ session: SessionState, sessionAllowed: Set<string>, waitFor: WaitFor, log: (dir: string, obj: OutMsg) => void, agentByTool: Map<string, string>, callers: CallerQueue, pausedNow?: () => { since: string } | null, chatId?: () => string | null | undefined }} deps
  * @returns {import("@anthropic-ai/claude-agent-sdk").CanUseTool}
  */
 export function makeCanUseTool({
@@ -437,6 +440,7 @@ export function makeCanUseTool({
   agentByTool,
   callers,
   pausedNow = () => features().tasks.readPause(PROJECT_DIR),
+  chatId = () => null,
 }) {
   /** Hands an allowed labelled call's agent to its handler (under the call's tool_use id), then
    * returns the decision.
@@ -447,6 +451,13 @@ export function makeCanUseTool({
       callers.push(toolName, agent, toolUseID);
     return decision;
   };
+  /** A file of the repo's own folder (#334): open by the owner's order, or a setup card. Then the
+   * deterministic pre-gates that short-circuit BEFORE the permission policy: immutable-docs dedup
+   * + the screenshot/render-frame read gate (both token-heavy; godot-verify "never read a frame").
+   * @param {string} toolName @param {Record<string, unknown>} input @param {string} agent */
+  const preGates = async (toolName, input, agent) =>
+    (await ownFolderGate({ projectDir: PROJECT_DIR, session: chatId(), toolName, input, agent, autonomous: session.autonomousActive, waitFor, log })) ?? // prettier-ignore
+    preToolGate({ session, waitFor, log, toolName, input, agent });
   return async (toolName, input, opts) => {
     // Which agent raised this call (main loop or a sub-agent), so the UI can
     // label concurrent approvals. opts.toolUseID is set by the SDK.
@@ -455,11 +466,9 @@ export function makeCanUseTool({
     // A sub-agent's edit of the main checkout of a project built in worktrees (#125): denied before
     // every allow below (pre-gates, autonomous, policy `all`). The session's cwd is the main checkout.
     // Then any agent's edit of a library record (#76), and a new agent under the owner's pause.
-    const early = earlyGate(toolName, input, caller, pausedNow);
+    const early = earlyGate(toolName, input, caller, pausedNow, chatId());
     if (early) return early;
-    // Deterministic pre-gates that short-circuit BEFORE the permission policy: immutable-docs dedup
-    // + the screenshot/render-frame read gate (both token-heavy; godot-verify "never read a frame").
-    const pre = await preToolGate({ session, waitFor, log, toolName, input, agent });
+    const pre = await preGates(toolName, input, agent);
     if (pre) return pre;
     if (toolName === "AskUserQuestion") return handleAskQuestion(input);
     const gated = callerGate(toolName, caller, input);

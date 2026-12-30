@@ -15,6 +15,7 @@ import { waysUseBranches } from "../../lib/ways-of-working.js";
 import { shq } from "../../lib/shell.js";
 import { findWorkspace, workspaceChild } from "../../lib/workspace.js";
 import { cwdInHome, ownListRepoNames } from "../../lib/github-context.js";
+import { takeOwnChanges, withoutListed } from "./issuekit-worktree.own.js";
 
 /** @typedef {import("./issuekit-lib.js").Flags} Flags */
 /** @typedef {ReturnType<typeof gitRunIn>} GitRun */
@@ -161,6 +162,8 @@ function newWorktree(num, flags, main, base) {
   plumbMark("worktree");
   console.log(`worktree: ${target}`);
   console.log(`branch ✓ ${name}  (from origin/${base} @ ${state.sha})`);
+  // The changes of the repo's own folder waiting for the next real issue go along (#334).
+  for (const line of takeOwnChanges({ main, target, issue: issueKeyOf(num) })) console.log(line);
   if (state.dirty.length)
     console.log(`FYI — the main checkout ${main} has uncommitted entries (not touched):\n${entries(state.dirty)}`); // prettier-ignore
 }
@@ -293,7 +296,9 @@ function mainCheckoutReady(num, flags, main, base, branches) {
   if (state.fetchError) throw new Error(`worktree: ${state.fetchError}`);
   if (branches && state.sha) branchReady(git_, { num, name, main, base, ...state, sha: state.sha });
   const stops = [];
-  if (state.dirty.length) stops.push(`the main checkout has uncommitted entries:\n${entries(state.dirty)}`); // prettier-ignore
+  // The listed changes of the repo's own folder (#334) are built here with the issue: no stop.
+  const dirty = withoutListed(main, state.dirty);
+  if (dirty.length) stops.push(`the main checkout has uncommitted entries:\n${entries(dirty)}`);
   if ((state.behind ?? 0) > 0)
     stops.push(`it is ${state.behind} commit(s) behind origin/${base}; bring it up to date: git -C ${main} pull --ff-only`); // prettier-ignore
   if (stops.length)

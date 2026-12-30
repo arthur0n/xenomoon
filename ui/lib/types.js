@@ -125,7 +125,8 @@
 /** A change waiting for the next issue (#331): `change`, "<file> — <what>"; `repo`, its repo's
  * workspace name in a project of several repos; `state`, "to do", or "already changed" when the file
  * was changed at once (#334).
- * @typedef {{ change: string, repo?: string, state: "to do" | "already changed" }} NextIssueChange */
+ * `files`: the files the owner's order in the chat opened and changed at once (#334).
+ * @typedef {{ change: string, repo?: string, state: "to do" | "already changed", files?: string[] }} NextIssueChange */
 /** A question option: a plain label, or a label with what it means in this project.
  * @typedef {string | { label: string, meaning?: string }} TaskOption */
 /**

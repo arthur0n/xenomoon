@@ -393,7 +393,7 @@ const MAIN_CHECKOUT_EXPORTS = /** @type {const} */ ([
  * the same predicate and message as the permission layer (ui/lib/main-checkout-edit.js). Loaded on
  * its own, so a skewed copy (absent, failing at load, missing an export) loses only this rule and
  * fails OPEN like the rest of the edit branch; the state-file refusal still judges.
- * @param {string} root @param {{ toolName: string, filePath: unknown, projectDir: string, isSubagent: boolean, cwd: string }} call */
+ * @param {string} root @param {{ toolName: string, filePath: unknown, projectDir: string, isSubagent: boolean, cwd: string, session: unknown }} call */
 async function mainCheckoutGate(root, call) {
   try {
     const mc = await import(path.join(root, "ui", "lib", "main-checkout-edit.js"));
@@ -419,6 +419,23 @@ async function libraryRecordGate(root, call) {
   }
 }
 
+/** An edit of a file of the repo's own folder by the setup chat (#334): ASK, one card per change,
+ * for helpers too and when the chat allows all edits (an ask outranks a grant). The same rule as
+ * the permission layer (ui/lib/own-folder-changes.js). Loaded on its own (fail-OPEN, like
+ * mainCheckoutGate). @param {string} root
+ * @param {{ projectDir: string, session: unknown, filePath: unknown, base: string }} call */
+async function ownFolderSetupGate(root, call) {
+  try {
+    const of = await import(path.join(root, "ui", "lib", "own-folder-changes.js"));
+    if (typeof of.setupEditAsks === "function" && of.setupEditAsks(call) === true)
+      ask(
+        "Setup changes this file in the repo's own folder, with no issue. Yes writes it; No leaves it as it is.",
+      );
+  } catch {
+    // predicate unreachable or threw: never block (header: fail-OPEN on its own errors)
+  }
+}
+
 /** A direct edit of the project's tasks.json / settings.json: DENY for every agent, the same
  * edit-tool list, predicate and message as the permission layer (ui/lib/project-paths.js). A tool
  * outside EDIT_TOOLS returns before any project lookup. Relative paths resolve against the
@@ -426,8 +443,9 @@ async function libraryRecordGate(root, call) {
  * sub-agent's edit of the main checkout (mainCheckoutGate).
  * A read tool (READ_TOOLS) that can reach a state file no agent reads is refused the same way.
  * @param {string} toolName @param {unknown} filePath @param {string} cwd @param {boolean} isSubagent
- * @param {unknown} toolInput the whole tool input (a read tool's `path`) */
-async function stateFileGate(toolName, filePath, cwd, isSubagent, toolInput) {
+ * @param {unknown} toolInput the whole tool input (a read tool's `path`)
+ * @param {unknown} session the payload's `session_id`: the chat (#334) */
+async function stateFileGate(toolName, filePath, cwd, isSubagent, toolInput, session) {
   const { helper, why } = await loadPolicyHelper();
   try {
     const pp = await import(path.join(frameworkRoot(helper), "ui", "lib", "project-paths.js"));
@@ -445,8 +463,11 @@ async function stateFileGate(toolName, filePath, cwd, isSubagent, toolInput) {
     const name = pp.protectedStateFile(filePath, dir, cwd || projectDir, board);
     if (name) deny(pp.protectedStateDeny(name));
     await libraryRecordGate(frameworkRoot(helper), { toolName, filePath, root: dir, base: cwd || dir }); // prettier-ignore
-    if (projectDir)
-      await mainCheckoutGate(frameworkRoot(helper), { toolName, filePath, projectDir, isSubagent, cwd: cwd || projectDir }); // prettier-ignore
+    if (projectDir) {
+      const base = cwd || projectDir;
+      await ownFolderSetupGate(frameworkRoot(helper), { projectDir, session, filePath, base });
+      await mainCheckoutGate(frameworkRoot(helper), { toolName, filePath, projectDir, isSubagent, cwd: base, session }); // prettier-ignore
+    }
   } catch {
     // predicate unreachable or threw: never block (header: fail-OPEN on its own errors)
   }
@@ -554,9 +575,11 @@ process.stdin.on("end", () => {
     let toolInput;
     /** @type {unknown} the session's folder — it, not the install, names the project */
     let cwd;
+    /** @type {unknown} the chat's SDK id (#334) */
+    let session;
     try {
       const payload =
-        /** @type {{ tool_name?: unknown, tool_input?: { command?: string, file_path?: unknown, notebook_path?: unknown }, agent_id?: string, cwd?: unknown }} */ (
+        /** @type {{ tool_name?: unknown, tool_input?: { command?: string, file_path?: unknown, notebook_path?: unknown }, agent_id?: string, cwd?: unknown, session_id?: unknown }} */ (
           JSON.parse(input)
         );
       cmd = payload.tool_input?.command;
@@ -572,6 +595,7 @@ process.stdin.on("end", () => {
       // role gate beside this file applies; it is the opposite, the thing that keeps a worker's
       // push a hard denial instead of a prompt somebody can approve.
       isSubagent = typeof payload.agent_id === "string" && payload.agent_id.length > 0;
+      session = payload.session_id;
     } catch {
       process.exit(0); // unparseable payload → never block
     }
@@ -579,7 +603,7 @@ process.stdin.on("end", () => {
     await frameworkCodeGate(toolName, toolInput, /** @type {string} */ (cwd));
     // No command: not a Bash call. An edit or read tool meets the state-file refusal; anything else exits.
     if (typeof cmd !== "string" || !cmd) {
-      await stateFileGate(toolName, editPath, /** @type {string} */ (cwd), isSubagent, toolInput);
+      await stateFileGate(toolName, editPath, /** @type {string} */ (cwd), isSubagent, toolInput, session); // prettier-ignore
       process.exit(0);
     }
 

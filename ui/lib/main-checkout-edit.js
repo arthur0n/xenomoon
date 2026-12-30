@@ -10,6 +10,17 @@ import { readBranchModel } from "./branch-doctrine.js";
 import { linkedWorktreeRoots, within } from "./linked-worktrees.js";
 import { EDIT_TOOLS, realAsFarAsExists } from "./project-paths.js";
 import { loadWorkspace } from "./workspace.js";
+import { ownFolderEditOpen } from "./own-folder-changes.js";
+
+/** Whether the call is judged at all: a sub-agent's edit tool with a plain path.
+ * @param {string} toolName @param {unknown} filePath @param {boolean} isSubagent
+ * @returns {filePath is string} */
+const judged = (toolName, filePath, isSubagent) =>
+  isSubagent &&
+  EDIT_TOOLS.has(toolName) &&
+  typeof filePath === "string" &&
+  filePath !== "" &&
+  !filePath.includes("\0");
 
 /** The refusal an edit of the main checkout gets. */
 export const MAIN_CHECKOUT_EDIT_DENY =
@@ -50,16 +61,18 @@ function inMainCheckout(projectDir, target) {
  * plugin), anything under `<projectDir>/.xenomoon/`, and a file inside a registered linked worktree
  * nested under the main checkout. A symlink is judged by its real target.
  * A relative path resolves against `cwd` (default: projectDir).
- * @param {{ toolName: string, filePath: unknown, projectDir: string, isSubagent: boolean, cwd?: string }} call
+ * Null too for a file of the repo's own folder (#334) that the owner's order opened for chat
+ * `session`, or that the setup chat changes (its card asks the owner's yes).
+ * @param {{ toolName: string, filePath: unknown, projectDir: string, isSubagent: boolean, cwd?: string, session?: unknown }} call
  * @returns {string | null}
  */
-export function mainCheckoutEditDeny({ toolName, filePath, projectDir, isSubagent, cwd }) {
-  if (!isSubagent || !EDIT_TOOLS.has(toolName)) return null;
-  if (typeof filePath !== "string" || !filePath || filePath.includes("\0")) return null;
+export function mainCheckoutEditDeny({ toolName, filePath, projectDir, isSubagent, cwd, session }) {
+  if (!judged(toolName, filePath, isSubagent)) return null;
   if (typeof projectDir !== "string" || !path.isAbsolute(projectDir)) return null;
   if (readBranchModel(projectDir)?.worktrees !== true) return null;
   const project = realAsFarAsExists(path.normalize(projectDir));
   const base = typeof cwd === "string" && path.isAbsolute(cwd) ? cwd : projectDir;
+  if (ownFolderEditOpen({ projectDir, session, filePath, base })) return null;
   const target = realAsFarAsExists(path.resolve(base, filePath));
   if (!within(target, project)) return null;
   if (within(target, path.join(project, ".xenomoon"))) return null;

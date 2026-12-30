@@ -62,6 +62,16 @@ export function projectSessionNamesFile(projectDir) {
   return path.join(projectDir, ".xenomoon", "session-names.json");
 }
 
+/**
+ * The project's own-folder changes file (#334): `<project>/.xenomoon/own-folder-changes.json`.
+ * Joined, never resolved.
+ * @param {string} projectDir
+ * @returns {string}
+ */
+export function projectOwnFolderChangesFile(projectDir) {
+  return path.join(projectDir, ".xenomoon", "own-folder-changes.json");
+}
+
 /** The one symlink resolver of ui/lib: the real path of `p` (a relative `p` resolves against
  * process.cwd()), or `orElse(p)` when it cannot be resolved (missing, unreadable). Callers pick the
  * fallback: `(x) => x` keeps `p`, `path.resolve` makes it absolute, `path.normalize` only tidies it.
@@ -123,6 +133,7 @@ export const STATE_NAMES = /** @type {const} */ ([
   "owner-rules.json",
   "owner-requests.json",
   "session-names.json",
+  "own-folder-changes.json",
   "chat/",
 ]);
 /** @typedef {typeof STATE_NAMES[number]} StateName */
@@ -250,11 +261,13 @@ export function protectedStateDeny(name) {
               ? "The server keeps the owner's typed requests there itself; no tool changes it."
               : name === "session-names.json"
                 ? "The server names the recent sessions there itself; no tool changes it."
-                : name === "chat/"
-                  ? "The server saves each session's chat there itself; no tool changes it."
-                  : "The way of working (`waysOfWorking`) is recorded by the owner's answers to the setup " +
-                    "questions. The paid commands (`policy.spendPatterns`) are saved by the owner's click on the ask tool's card, mcp__ui__ask kind \"spend\" with the commands. " +
-                    "Every other setting is the owner's own edit by hand.";
+                : name === "own-folder-changes.json"
+                  ? "The server lists the changes to the repo's own folder there itself; no tool changes it."
+                  : name === "chat/"
+                    ? "The server saves each session's chat there itself; no tool changes it."
+                    : "The way of working (`waysOfWorking`) is recorded by the owner's answers to the setup " +
+                      "questions. The paid commands (`policy.spendPatterns`) are saved by the owner's click on the ask tool's card, mcp__ui__ask kind \"spend\" with the commands. " +
+                      "Every other setting is the owner's own edit by hand.";
   return (
     `Direct edits of .xenomoon/${name} are refused for every agent: only the framework's own ` +
     `tools write it. ${instead}`

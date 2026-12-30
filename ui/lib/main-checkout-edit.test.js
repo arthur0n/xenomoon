@@ -9,6 +9,7 @@ import path from "node:path";
 import { projectSettingsFile } from "./project-paths.js";
 import { MAIN_CHECKOUT_EDIT_DENY, mainCheckoutEditDeny } from "./main-checkout-edit.js";
 import { testTempDir } from "./test-temp-dir.js";
+import { closeTurn, endSetup, openForOrder, placeInOwnFolder, startSetupChat } from "./own-folder-changes.js"; // prettier-ignore
 
 const parent = realpathSync(testTempDir("xm-mcedit-"));
 const proj = path.join(parent, "proj");
@@ -22,9 +23,30 @@ const way = (block) => {
   writeFileSync(projectSettingsFile(proj), JSON.stringify(block ? { waysOfWorking: block } : {}));
 };
 const PR = { way: "pr-into-main", main: "main", goLive: "none" };
-/** @param {string} filePath @param {Partial<{ toolName: string, isSubagent: boolean }>} [o] */
+/** @param {string} filePath @param {Partial<{ toolName: string, isSubagent: boolean, session: string }>} [o] */
 const judge = (filePath, o = {}) =>
   mainCheckoutEditDeny({ toolName: "Edit", filePath, projectDir: proj, isSubagent: true, ...o });
+
+test("#334: a file the owner's order opened for this chat, or the setup chat's edit, is not denied", () => {
+  way(PR);
+  const claude = path.join(proj, "CLAUDE.md");
+  const at = placeInOwnFolder(proj, claude);
+  assert.ok(at);
+  openForOrder(proj, {
+    session: "s1",
+    message: "t-order",
+    files: [{ real: at.real, rel: at.rel }],
+  });
+  assert.equal(judge(claude, { session: "s1" }), null);
+  assert.equal(judge(claude, { session: "s2" }), MAIN_CHECKOUT_EDIT_DENY, "another chat");
+  assert.equal(judge(path.join(proj, "src", "a.js"), { session: "s1" }), MAIN_CHECKOUT_EDIT_DENY, "code"); // prettier-ignore
+  closeTurn(proj, "s1");
+  assert.equal(judge(claude, { session: "s1" }), MAIN_CHECKOUT_EDIT_DENY, "the turn ended");
+  startSetupChat(proj, "s9");
+  assert.equal(judge(claude, { session: "s9" }), null, "the setup chat: its card asks");
+  endSetup(proj);
+  assert.equal(judge(claude, { session: "s9" }), MAIN_CHECKOUT_EDIT_DENY);
+});
 
 test("a sub-agent's edit of a project file under pr-into-main is denied, naming issuekit worktree", () => {
   way(PR);

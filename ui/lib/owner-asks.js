@@ -8,10 +8,13 @@ import { projectOwnerRequestsFile } from "./project-paths.js";
 import { asksToOpenIssue, namesSetupOf } from "./setup-files.js";
 
 /** One kept text: when it was typed and its words. @typedef {{ at: string, text: string }} OwnerRequest */
-/** The parts of the file. @typedef {"sessions" | "asks"} OwnerPart */
+/** The parts of the file; `typed`: the owner's last typed messages, whatever they say (#334).
+ * @typedef {"sessions" | "asks" | "typed"} OwnerPart */
 
 /** The most texts that ask to open an issue kept per session. */
 export const KEEP_ASKS = 10;
+/** The most typed messages kept per session (#334). */
+export const KEEP_TYPED = 10;
 
 /** One saved text, or null when it is not one. @param {unknown} v @returns {OwnerRequest | null} */
 function requestFrom(v) {

@@ -112,7 +112,9 @@ test("the real call sites use them: runSession's finally and the server's onList
   const src = (/** @type {string} */ rel) => readFileSync(new URL(rel, import.meta.url), "utf8");
   const session = src("../../core/session.js");
   assert.match(session, /import \{ restoreOtherAtEnd \} from "\.\/restore-other\.js";/);
-  assert.match(session, /\} finally \{[\s\S]*?teardown\(ls\);\s*restoreOtherAtEnd\(ls\.key\);/);
+  // The session's end handler, which guardedChat (ui/lib/own-folder-changes.js) runs in its
+  // `finally` on every exit, a refused resume included (#334).
+  assert.match(session, /void guardedChat\([\s\S]*?onEnd: \(\) => \{[\s\S]*?teardown\(ls\);\s*restoreOtherAtEnd\(ls\.key\);/); // prettier-ignore
   const server = src("../../start/project-server.js");
   assert.match(server, /import \{ restoreOtherAtStart \} from "\.\.\/core\/restore-other\.js";/);
   assert.match(server, /reapHandoffs\(\);[^}]*restoreOtherAtStart\(\);/s);

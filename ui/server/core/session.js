@@ -40,7 +40,8 @@ import { countPushes, makeTurnEnd } from "./turn-end.js";
 import { restoreOtherAtEnd } from "./restore-other.js";
 import { armUnlessHeld, dropLoops } from "./autonomous-holder.js";
 import { readOwnerRules } from "./owner-rules.js";
-import { readOwnerAsks, readOwnerRequests } from "./owner-requests.js";
+import { readOwnerAsks, readOwnerRequests, readOwnerTyped } from "./owner-requests.js";
+import { closeTurn, guardedChat } from "../../lib/own-folder-changes.js";
 import { readChat, scheduleChatSave } from "./chat-store.js";
 import { sdkModel } from "../../lib/sdk-model.js";
 
@@ -135,6 +136,16 @@ const turnEndHook = (ls, inbox, running) =>
     },
   });
 
+/** A turn-end hook that first closes the files the owner's order opened for this chat (#334).
+ * @template {unknown[]} A @param {LiveSession} ls @param {(...a: A) => void} next
+ * @returns {(...a: A) => void} */
+const closingTurn =
+  (ls, next) =>
+  (...a) => {
+    closeTurn(PROJECT_DIR, ls.id);
+    next(...a);
+  };
+
 /** The session's own MCP tools (ui-server.js), moved out of runSession (its line cap): its inbox
  * push, its log and its key, so a board question remembers which session asked (#156); the
  * autonomous tool's "complete"/"pause" disarm every session's check loop (autonomous-holder.js).
@@ -183,8 +194,10 @@ function runSession({
   // Pulse is a PROCESS singleton (one timer for all connections), so a session only registers
   // itself as a possible delivery target — see features/pulse/pulse-control.js for why.
   session.pulseId = pulse.registerSession({ push: inbox.push, send, isBusy: () => busy.value });
-  void (async () => {
-    try {
+  // The files the owner's order opened for this chat close also when the session ends or errors,
+  // and a resumed session starts with none open (#334); a refused resume takes the error path.
+  void guardedChat(PROJECT_DIR, resumeId, () => ls.id, {
+    body: async () => {
       ls.resync(); // the same authoritative snapshots a re-attaching client gets
       // Only an unread continue and the sync hold speak by themselves, in one turn; a project that needs setup waits for the page's
       // `start_setup` (session-client-messages.js, first-boot.js startSetup).
@@ -296,13 +309,15 @@ function runSession({
         resumeId,
         onSessionId,
         onBusyChange,
-        onTurnEnd: turnEndHook(ls, inbox, runningByTask), // the turn-end nudge (#112)
+        onTurnEnd: closingTurn(ls, turnEndHook(ls, inbox, runningByTask)), // the turn-end nudge (#112); the order's files close (#334)
         activity: ls, // the status endpoint's lastLine/runningAgents/activitySeq (issue #60)
       });
-    } catch (err) {
+    },
+    onError: (err) => {
       const reason = err instanceof Error ? err.message : String(err);
       send({ type: "status", text: `session error: ${reason}` });
-    } finally {
+    },
+    onEnd: () => {
       // Every exit path lands here — normal end, SDK error, or early iterator end. The
       // client clears `busy`/the running strip only on a `result`; an abnormal end emits
       // none, so settle dead background workers and signal idle to unstick the UI.
@@ -313,8 +328,8 @@ function runSession({
       // to a dead session. Idempotent: a disconnect-driven teardown already ran the grace timer.
       teardown(ls);
       restoreOtherAtEnd(ls.key);
-    }
-  })();
+    },
+  });
 }
 
 /** Wire a socket's message + close handlers to a live session. The lifecycle helpers
@@ -485,6 +500,7 @@ export function startSession(
     ownerRules: readOwnerRules(resumeId), // a resumed session's saved switches; a new one: both off (#222)
     ownerRequests: readOwnerRequests(resumeId), // a resumed chat keeps the owner's bug requests (#319)
     ownerAsks: readOwnerAsks(resumeId), // and his texts that ask to open an issue (#331)
+    ownerTyped: readOwnerTyped(resumeId), // and his last typed messages (#334)
   };
   self.ls = ls;
   if (ws) ownerTabs.set(ls, tab);
@@ -502,6 +518,7 @@ export function startSession(
     log,
     agentByTool,
     callers,
+    chatId: () => ls.id, // the chat's SDK id: the files the owner's order opened (#334)
   });
 
   if (ws) {

@@ -8,7 +8,8 @@
 import { randomUUID } from "node:crypto";
 import { createWriteStream } from "node:fs";
 import path from "node:path";
-import { LOG_DIR } from "./config.js";
+import { LOG_DIR, PROJECT_DIR } from "./config.js";
+import { chatNamed } from "../../lib/own-folder-changes.js";
 import { redactImages } from "./user-input.js";
 import {
   registerLive,
@@ -74,6 +75,8 @@ import { saveRequestsOnId } from "./owner-requests.js";
  *   ownerRules?: import("../../lib/types.js").OwnerRules,
  *   ownerRequests?: import("./owner-requests.js").OwnerRequest[],
  *   ownerAsks?: import("./owner-requests.js").OwnerRequest[],
+ *   ownerTyped?: import("./owner-requests.js").OwnerRequest[],
+ *   setupChat?: boolean,
  *   compactHint?: import("./compact-hint.js").CompactHint,
  * }} LiveSession */
 /** What the pending writers need: the Map plus the activity stamp they bump (a LiveSession fits).
@@ -526,6 +529,7 @@ export function buildSessionHooks({ ls, send, session, runningByTask }) {
     registerLive(id, ls);
     saveOnId(ls); // a switch clicked before the id is kept under this session's id (#222)
     saveRequestsOnId(ls); // and a bug request typed before it (#319)
+    chatNamed(PROJECT_DIR, id, ls.setupChat === true); // the setup chat's id, or another chat ends setup (#334)
     saveChatOf(ls); // and the chat placed before it (#176)
     if (!ls.announced) {
       ls.announced = true;

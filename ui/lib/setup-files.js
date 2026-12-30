@@ -124,6 +124,27 @@ export function namesSetupOf(text, lines) {
   return namedIn(text).some((g) => wanted.has(g));
 }
 
+/** The files of `files` that `text` (the owner's typed words) does not name (#334): a setup file
+ * by its setup file, the rule of namesSetupOf ("project instructions" names CLAUDE.md); any other
+ * file by its file name, with or without its extension, as a whole word ("the README" names
+ * README.md). @param {string} text @param {string[]} files @returns {string[]} */
+export function filesNotNamed(text, files) {
+  const named = namedIn(text);
+  const esc = (/** @type {string} */ s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return files.filter((f) => {
+    const group = setupGroup(f);
+    if (group) return !named.includes(group);
+    const want = tidy(f).replace(/^\.?\//, "");
+    const base = want.split("/").pop() ?? "";
+    const stem = base.replace(/\.[^.]+$/, "");
+    if (!stem) return true;
+    // A path in the message that ends in this file name names that path only.
+    const inText = tidy(text).match(new RegExp(`[\\p{L}\\p{N}_.\\-/]*/${esc(base)}(?![\\p{L}\\p{N}_])`, "gu")) ?? []; // prettier-ignore
+    if (inText.length) return !inText.some((p) => p.replace(/^\.?\//, "") === want);
+    return !whole([base, stem].map(esc).join("|")).test(text);
+  });
+}
+
 /** Why the `changes` lines of a new issue do not open it, or null when one line names other work.
  * `kind`: "none" no line, "form" a line is not "<file or area> — <what>", "unclear" no line names
  * other work and one names an unclear area, "setup" every line is a setup file.

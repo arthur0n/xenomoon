@@ -160,7 +160,7 @@ test("hookModules on the real hooks lists the loader-loaded families, once each"
     .map((file) => ({ file, src: readFileSync(path.join(dir, file), "utf8") }));
   const keys = hookModules(hooks).map((m) => m.rel.join("/"));
   assert.equal(new Set(keys).size, keys.length);
-  assert.equal(keys.length, 26); // #151: issuekit-push.js and repo-sync.js; #76: library-paths.js; #179: package-gate.js; #197: consequential.track.js; #217: flow-task.holds.js; #265: issue-ref.js; #264: consequential.destroy.js; #299: framework-code.js
+  assert.equal(keys.length, 27); // #151: issuekit-push.js and repo-sync.js; #76: library-paths.js; #179: package-gate.js; #197: consequential.track.js; #217: flow-task.holds.js; #265: issue-ref.js; #264: consequential.destroy.js; #299: framework-code.js; #334: own-folder-changes.js
   assert.ok(
     keys.some((k) => k.endsWith("flow-task.js")),
     "flow-task",

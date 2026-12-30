@@ -165,6 +165,38 @@ if [ -f "$grants" ]; then
   done <"$grants"
 fi
 
+# The owner's order in the chat (#334): a file of the repo's own folder that it opened for THIS
+# chat (`session_id`) until the turn ends is granted, also .claude/CLAUDE.md and a root design/
+# text file. The open files are listed, as real paths, in <project>/.xenomoon/own-folder-changes.json
+# (written only by the server, ui/lib/own-folder-changes.js).
+# A file below an opened folder (docs/library) is granted only as a text file, never code: the
+# extensions of OWN_TEXT_EXT, the same list as TEXT_EXTENSIONS in ui/lib/own-folder-changes.js
+# (a test compares the two).
+OWN_TEXT_EXT="md mdx markdown txt"
+own_text() {
+  local ext
+  for ext in $OWN_TEXT_EXT; do
+    case "$fp_lc" in *."$ext") return 0 ;; esac
+  done
+  return 1
+}
+sid="$(printf '%s' "$payload" | jq -r '.session_id // empty' 2>/dev/null)"
+own="$proj/.xenomoon/own-folder-changes.json"
+if [ -n "$sid" ] && [ -f "$own" ]; then
+  while IFS= read -r f; do
+    [ -n "$f" ] || continue
+    granted=0
+    case "$fp_real" in
+      "$f") granted=1 ;;
+      "$f"/*) own_text && granted=1 ;;
+    esac
+    if [ "$granted" -eq 1 ]; then
+      jq -cn '{hookSpecificOutput:{hookEventName:"PreToolUse",permissionDecision:"allow",permissionDecisionReason:"xenomoon: a file the owner ordered changed in this chat"}}'
+      exit 0
+    fi
+  done < <(jq -r --arg s "$sid" '.open[]? | select(.session == $s) | .files[]?' "$own" 2>/dev/null)
+fi
+
 # Never grant config-dir edits — keep `.claude/` foreground/human-approved.
 # The project-ROOT design/ dir is likewise carved out: it belongs to the product-owner, which
 # runs FOREGROUND-ONLY by charter, so its writes get interactive approval — background

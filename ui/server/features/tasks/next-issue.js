@@ -10,26 +10,61 @@ import { parseIssueRef } from "../../../lib/issue-ref.js";
 /** @typedef {import("../../../lib/types.js").Task} Task */
 /** @typedef {import("../../../lib/types.js").NextIssueChange} NextIssueChange */
 
-/** The `nextIssue` of op "add" as the tool takes it. @typedef {{ change?: unknown, repo?: unknown, state?: unknown }} NextIssueInput */
+/** The `nextIssue` of op "add" as the tool takes it; `files` and `words`: the owner's order in the
+ * chat (#334), checked by the tool (task-tool.order.js) before the store sees it.
+ * @typedef {{ change?: unknown, repo?: unknown, state?: unknown, files?: unknown, words?: unknown }} NextIssueInput */
 
 const STATES = new Set(["to do", "already changed"]);
 const EXAMPLE = '{op:"add", nextIssue:{change:"CLAUDE.md — add the test command"}}';
 
-/** The row's change, read from the input, or why it is refused.
+/** The files of an order (#334): 1 to 20 paths, each one line; null when none is given; a text
+ * when they are refused. @param {unknown} files @returns {string[] | string | null} */
+export function orderFiles(files) {
+  if (files === undefined) return null;
+  const list = Array.isArray(files) ? files : [];
+  const ok = list.length > 0 && list.length <= 20;
+  if (!ok || list.some((f) => typeof f !== "string" || !f.trim() || /[\n\0]/.test(f)))
+    return "nextIssue.files must be 1 to 20 paths of the repo's own folder, such as CLAUDE.md";
+  if (
+    list.some((f) =>
+      String(f)
+        .trim()
+        .split(/[\\/]+/)
+        .some((s) => s === "." || s === ".."),
+    )
+  )
+    return "nextIssue.files: a path with a `.` or `..` step is refused; name the file as it is, such as docs/setup.md";
+  return list.map((f) => String(f).trim());
+}
+
+/** The row's change, read from the input, or why it is refused. With `files` (the owner's order,
+ * #334) the change may name any file of the own folder: the tool checked each file.
  * @param {NextIssueInput} given @returns {NextIssueChange | string} */
 function readChange(given) {
   const change = typeof given.change === "string" ? given.change.trim() : "";
   if (!change || change.includes("\n") || change.length > 300)
     return `nextIssue.change must be one line of at most 300 characters, "<file> — <what>": ${EXAMPLE}`;
-  if (changeKind(change) !== "setup")
+  const files = orderFiles(given.files);
+  if (typeof files === "string") return files;
+  const kind = changeKind(change);
+  if (files ? kind === null : kind !== "setup")
     return `"${change}" is not only a change to CLAUDE.md, .gitignore or library entries: only those wait for the next issue; name the file as "<file> — <what>", and other work is an issue of its own`;
+  const where = readWhere(given, files !== null);
+  if (typeof where === "string") return where;
+  return { change, ...where, ...(files ? { files } : {}) };
+}
+
+/** The row's repo and state, or why they are refused. An order's change is already made.
+ * @param {NextIssueInput} given @param {boolean} order
+ * @returns {{ repo?: string, state: NextIssueChange["state"] } | string} */
+function readWhere(given, order) {
   const repo = typeof given.repo === "string" ? given.repo.trim() : "";
   if (given.repo !== undefined && (!repo || !/^[\w.-]{1,80}$/.test(repo)))
     return "nextIssue.repo must be the repo's workspace name, such as web";
-  const state = given.state ?? "to do";
+  const state = given.state ?? (order ? "already changed" : "to do");
   if (typeof state !== "string" || !STATES.has(state))
     return 'nextIssue.state must be "to do" or "already changed"';
-  return { change, ...(repo ? { repo } : {}), state: /** @type {NextIssueChange["state"]} */ (state) }; // prettier-ignore
+  return { ...(repo ? { repo } : {}), state: /** @type {NextIssueChange["state"]} */ (state) };
 }
 
 /** Why op "add" with `nextIssue` is refused, or undefined: the main agent only, one row per call,

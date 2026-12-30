@@ -3,11 +3,12 @@
 // relative to that worktree's root. The hook is spawned with a payload on stdin and the project as cwd.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { testTempDir } from "./test-temp-dir.js";
+import { TEXT_EXTENSIONS } from "./own-folder-changes.js";
 
 const HOOK = path.join(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -56,10 +57,58 @@ const run = (filePath, sub = true, library = "", cwd = proj) => {
 };
 const ALLOW = /"permissionDecision":"allow"/;
 
+test(
+  "#334: below a folder the owner's order opened, only a text file is granted, never code",
+  { skip },
+  () => {
+    const dir = path.join(proj, "design");
+    mkdirSync(path.join(proj, ".xenomoon"), { recursive: true });
+    const state = path.join(proj, ".xenomoon", "own-folder-changes.json");
+    writeFileSync(state, JSON.stringify({ changes: [], open: [{ session: "s9", files: [dir], message: "t", at: "t" }], spent: {}, setup: null })); // prettier-ignore
+    /** @param {string} file */
+    const as = (file) => {
+      const payload = { tool_name: "Edit", tool_input: { file_path: file }, agent_id: "a1", session_id: "s9" }; // prettier-ignore
+      const env = { ...gitEnv, PWD: proj, XENOMOON_LIBRARY: "", XENOMOON_ASSET_LIBRARY: "" };
+      return spawnSync("bash", [HOOK], { cwd: proj, env, input: JSON.stringify(payload), encoding: "utf8" }).stdout; // prettier-ignore
+    };
+    assert.match(as(path.join(dir, "notes.md")), ALLOW);
+    assert.equal(as(path.join(dir, "tool.js")), "", "code below an opened folder");
+    writeFileSync(state, "{}");
+  },
+);
+
+test("#334: the hook's text extensions are the list of ui/lib/own-folder-changes.js", () => {
+  const m = /^OWN_TEXT_EXT="([^"]*)"$/m.exec(readFileSync(HOOK, "utf8"));
+  assert.deepEqual(m?.[1]?.split(" "), TEXT_EXTENSIONS);
+});
+
 test("a sub-agent's edit in a linked worktree is granted, also a new nested file", { skip }, () => {
   assert.match(run(path.join(wt, "src", "a.js")), ALLOW);
   assert.match(run(path.join(wt, "new", "dir", "b.js")), ALLOW);
 });
+
+test(
+  "#334: .claude/CLAUDE.md the owner's order opened for THIS chat is granted; another chat's is not",
+  { skip },
+  () => {
+    const file = path.join(proj, ".claude", "CLAUDE.md");
+    mkdirSync(path.join(proj, ".xenomoon"), { recursive: true });
+    writeFileSync(path.join(proj, ".xenomoon", "own-folder-changes.json"), JSON.stringify({ changes: [], open: [{ session: "s1", files: [file], message: "t", at: "t" }], spent: {}, setup: null })); // prettier-ignore
+    /** @param {string} session */
+    const as = (session) => {
+      const payload = { tool_name: "Edit", tool_input: { file_path: file }, agent_id: "a1", session_id: session }; // prettier-ignore
+      const env = { ...gitEnv, PWD: proj, XENOMOON_LIBRARY: "", XENOMOON_ASSET_LIBRARY: "" };
+      return spawnSync("bash", [HOOK], { cwd: proj, env, input: JSON.stringify(payload), encoding: "utf8" }).stdout; // prettier-ignore
+    };
+    assert.match(as("s1"), ALLOW);
+    assert.equal(as("s2"), "");
+    assert.equal(
+      run(path.join(proj, ".claude", "settings.json")),
+      "",
+      "the rest of .claude/ stays closed",
+    );
+  },
+);
 
 test("the worktree's .claude/ and root design/ stay ungranted", { skip }, () => {
   assert.equal(run(path.join(wt, ".claude", "x")), "");

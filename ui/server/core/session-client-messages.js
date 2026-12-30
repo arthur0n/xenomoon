@@ -426,7 +426,7 @@ export function handleClientMessage(raw, { log, send, inbox, holder, session, ke
     /** @type {import("../../lib/types.js").SetupStartedMsg} */
     const started = { type: "setup_started" };
     if (inbox.closed) return;
-    if (startSetup(inbox.push)) {
+    if (startSetup(inbox.push, { chat: /** @type {{ id?: string | null }} */ (holder) })) {
       for (const ls of liveSessions()) ls.send(started);
     } else if (setupStarted()) {
       send(started);

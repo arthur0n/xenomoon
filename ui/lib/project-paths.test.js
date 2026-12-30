@@ -165,10 +165,11 @@ test("protectedStateDeny for pause.json names the ops that set and end the pause
 // #176: each session's saved chat is state too — only ui/server/core/chat-store.js writes it.
 // #319: the owner's bug requests are state too — only ui/server/core/owner-requests.js writes them.
 // #313: the recent sessions' names are state too — only transcripts/session-names.js writes them.
-test("STATE_NAMES lists the seven state files and the chat/ folder", () => {
+// #334: the list of changes to the repo's own folder — only ui/lib/own-folder-changes.js writes it.
+test("STATE_NAMES lists the eight state files and the chat/ folder", () => {
   assert.deepEqual(
     [...STATE_NAMES],
-    ["tasks.json", "settings.json", "pause.json", "spawn-marks.json", "owner-rules.json", "owner-requests.json", "session-names.json", "chat/"], // prettier-ignore
+    ["tasks.json", "settings.json", "pause.json", "spawn-marks.json", "owner-rules.json", "owner-requests.json", "session-names.json", "own-folder-changes.json", "chat/"], // prettier-ignore
   );
 });
 

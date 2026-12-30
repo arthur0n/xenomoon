@@ -21,13 +21,17 @@ import {
 import { continueOp, isPaused, pauseNoticeFor, pauseOp } from "../features/tasks/pause.js";
 import { moreWorkLine, projectBuildOutside } from "../features/tasks/more-work.js";
 import { isHelperSmallOp, LOST_NUMBERS, shortAnswer } from "../features/tasks/short-answer.js";
-import { postRecordComments } from "../features/tasks/record-comments.js";
+import { postRecordComments, realPostDeps, writeComment } from "../features/tasks/record-comments.js"; // prettier-ignore
 import { PROJECT_DIR } from "../core/config.js";
 import { runningNow } from "../core/http/status.js";
 import { findByKey, liveSessions } from "../core/registry.js";
 import { releaseHeldRetries } from "../core/stream.js";
 import { firstMoveNote, routedOp } from "./task-tool.route.js";
 import { waitingLines } from "../features/tasks/next-issue.js";
+import { afterFlow, openOrder, orderCheck } from "./task-tool.order.js";
+import { readOwnerTyped } from "../core/owner-requests.js";
+import { findOpenFlow } from "../../lib/flow-key.js";
+import { parseIssueRef } from "../../lib/issue-ref.js";
 
 /** @typedef {import("../core/owner-requests.js").OwnerRequest} OwnerRequest */
 
@@ -120,6 +124,18 @@ const NEXT_ISSUE = z
     change: z.string(),
     repo: z.string().optional(),
     state: z.enum(["to do", "already changed"]).optional(),
+    files: z
+      .array(z.string())
+      .optional()
+      .describe(
+        "The owner's order in this chat to change files of the repo's own folder now (CLAUDE.md, .claude/CLAUDE.md, .gitignore, library entries, README, text files in docs/ and design/), relative to the repo; with `words`. They open for every agent of this chat until the turn ends; code is refused",
+      ),
+    words: z
+      .string()
+      .optional()
+      .describe(
+        "With `files`: the owner's words that order the change, copied from what he typed in this chat",
+      ),
   })
   .optional()
   .describe(
@@ -210,6 +226,8 @@ const DESCRIPTION =
  * @returns {string} */
 function answerOp(given, send, key, requests = []) {
   const { op: input, note } = routedOp(given, requests);
+  const own = ownFolderStep(/** @type {Parameters<typeof ownFolderStep>[0]} */ (input), key);
+  if ("refused" in own) return own.refused;
   // canUseTool stamps `_by` with the caller's label ("main" for the main agent); a sub-agent
   // is granted by the allow-subagent-ui-control hook (which bypasses canUseTool), and the
   // hook stamps `_by: "background"`. A call with no stamp is attributed to "background" too.
@@ -220,7 +238,9 @@ function answerOp(given, send, key, requests = []) {
   const short = isHelperSmallOp(input);
   const before = short ? readTasks() : [];
   const now = new Date().toISOString();
-  const { list, error, info, issue } = runOp({ ...input, _by: by, _agentId: agentId }, now, key);
+  const ran = runOp({ ...input, _by: by, _agentId: agentId }, now, key);
+  const { list, error, issue } = ran;
+  const info = [ran.info, ...own.after(error, issue)].filter(Boolean).join("\n") || undefined;
   send({ type: "tasks", tasks: list });
   // A refusal is reported first, then op "flow"'s or op "next"'s status line, then the board.
   const notice = pauseNoticeFor(PROJECT_DIR, input.op, [error, info], othersRunning());
@@ -234,6 +254,54 @@ function answerOp(given, send, key, requests = []) {
   // Read with the issue key the store resolved for the move, never the raw input (`repo` is in it).
   const waiting = error || issue === undefined ? undefined : waitingLines({ ...input, issue }, list); // prettier-ignore
   return [error, routeNote, info, waiting, more, notice, tail].filter(Boolean).join("\n");
+}
+
+/** The repo's own folder around one op (#334): the owner's order is checked before the store sees
+ * the op; after it ran, the order opens its files and a flow move ends the setup, gives changes
+ * back, or posts them (built outside the hub).
+ * @param {{ op: string, to?: string, issue?: string | number, nextIssue?: import("../features/tasks/next-issue.js").NextIssueInput }} input
+ * @param {string} [key]
+ * @returns {{ refused: string } | { after: (error: string | undefined, issue: string | number | undefined) => (string | undefined)[] }} */
+function ownFolderStep(input, key) {
+  const ctx = orderContext(key);
+  const order = orderCheck(input, ctx);
+  if (order && "refused" in order) return { refused: `op "add" refused: ${order.refused}` };
+  const landed = input.op === "flow" && landedBefore(input.issue);
+  const outside = { outside: projectBuildOutside(), post: postOwnChanges };
+  return {
+    after: (error, issue) =>
+      error
+        ? []
+        : [
+            order && "files" in order ? openOrder(ctx, order) : undefined,
+            ...afterFlow(input, landed, issue === undefined ? undefined : String(issue), PROJECT_DIR, outside), // prettier-ignore
+          ],
+  };
+}
+
+/** The calling chat for an order (#334): its SDK id and the owner's last typed messages.
+ * @param {string} [key] @returns {import("./task-tool.order.js").OrderContext} */
+function orderContext(key) {
+  const ls = key ? findByKey(key) : undefined;
+  const session = ls?.id ?? null;
+  return { projectDir: PROJECT_DIR, session, typed: ls?.ownerTyped ?? readOwnerTyped(session) };
+}
+
+/** Post the waiting changes of the repo's own folder on issue `issue` (#334, built outside the
+ * hub): the comment's line, or null when it was not posted. @param {string} issue @param {string} body */
+function postOwnChanges(issue, body) {
+  const deps = realPostDeps();
+  const at = deps.target(issue);
+  if ("error" in at) return null;
+  const r = writeComment(at, undefined, body, deps.gh);
+  return "id" in r ? `comment ${r.id}` : null;
+}
+
+/** Whether the issue's open flow saw its change land, before a move (FlowState.landing).
+ * @param {string | number | undefined} issue */
+function landedBefore(issue) {
+  const k = parseIssueRef(issue)?.key;
+  return k ? findOpenFlow(readTasks(), k)?.flow?.landing === "merged" : false;
 }
 
 /** A tool result of one text. @param {string} text */

@@ -27,6 +27,7 @@ import {
   PROJECT_LOCK_FILE,
 } from "../core/domain-resolver.js";
 import { ensureIgnores, ensurePrettierIgnore } from "../core/project-side.js";
+import { listInstallFiles } from "../../lib/own-folder-changes.js";
 import { internalLibraryRoot, PROJECT_FILE } from "../features/library/project-library.js";
 import {
   hasProjectSetting,
@@ -168,12 +169,25 @@ export function prepareProject({ target, domainName, DOMAIN, waysOfWorking, fram
   }
   // Always — every domain writes <project>/.xenomoon/ state, so it must be gitignored even for a
   // non-materialize (install-in-place) domain like webapp.
-  ensureIgnores(target, DOMAIN.materializeIntoProject);
+  // The install also ignores the internal library (#334); a server start does not.
+  const ignored = ensureIgnores(target, DOMAIN.materializeIntoProject, true);
   // A project formatted by Prettier skips the tool-written library records.
-  ensurePrettierIgnore(target);
+  const prettier = ensurePrettierIgnore(target);
 
   // 1b. Seed CLAUDE.md, create-only (seedClaudeMd).
+  const hadClaude = existsSync(path.join(target, "CLAUDE.md"));
   seedClaudeMd(target, domainName, frameworkDir);
+  // The install's own files of the repo's own folder go on the list the next real issue takes (#334).
+  // A list that cannot be saved stops the install with the reason.
+  const listed = listInstallFiles(target, [
+    ...(ignored ? [".gitignore"] : []),
+    ...(prettier ? [".prettierignore"] : []),
+    ...(!hadClaude && existsSync(path.join(target, "CLAUDE.md")) ? ["CLAUDE.md"] : []),
+  ]);
+  if (!listed)
+    throw new Error(
+      `new: the install's files could not be listed in ${target}/.xenomoon/own-folder-changes.json (another process holds it); run the install again.`,
+    );
 
   // 1c. Seed the project library (seedProjectLibrary).
   seedProjectLibrary(target);

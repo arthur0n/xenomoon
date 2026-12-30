@@ -13,6 +13,7 @@ import path from "node:path";
 import { realPathOr } from "../../lib/project-paths.js";
 import { checkoutState, gitRunIn } from "./issuekit-checkout.js";
 import { mainCheckout } from "./issuekit-worktree.js";
+import { ownFolderState } from "./issuekit-cleanup.own.js";
 
 /** @typedef {{ path: string, tracked: boolean, odd: boolean }} Entry */
 /** @typedef {{ symref: string, head: string, status: string | null }} State */
@@ -339,8 +340,12 @@ function gateReason(s, st) {
   return anc.status === 0 ? "" : `git merge-base failed: ${why(anc)}`;
 }
 
-/** The section's one state line, acting under `apply`. @param {Spot} s @param {boolean} apply */
-function mainState(s, apply) {
+/** What the own-folder update uses of this file (issuekit-cleanup.own.js). */
+const OWN_PARTS = { treeEntry, fastForward, readStatus: (/** @type {string} */ dir) => readState(dir).status }; // prettier-ignore
+
+/** The section's one state line, acting under `apply`. @param {Spot} s @param {boolean} apply
+ * @param {import("./issuekit-cleanup.own.js").Seams} [seams] tests */
+export function mainState(s, apply, seams = {}) {
   const st = readState(s.dir);
   const gate = gateReason(s, st);
   if (gate) return `kept: ${gate}`;
@@ -353,6 +358,9 @@ function mainState(s, apply) {
     if (!behind) return "up to date";
     return apply ? fastForward(s) : `behind ${behind} (clean)  (--apply fast-forwards to ${at})`;
   }
+  // The repo's own folder after an issue landed with its changes (#334): moved into a backup.
+  const own = ownFolderState(s, apply, entries, st.status, OWN_PARTS, seams);
+  if (own !== null) return own;
   const n = new Set(entries.map((e) => e.path)).size;
   const differ = proveWhy(s.dir, s.P, entries);
   const named = differ.slice(0, 6).map((d) => (d.why ? `${d.path} (${d.why})` : d.path));
@@ -382,5 +390,5 @@ export function mainCheckoutSection(main, apply) {
       : "";
   if (early) return { lines: [head, `  kept: ${early}`], acted: false };
   const line = mainState({ dir, main, P: pin.out.trim() }, apply);
-  return { lines: [head, `  ${line}`], acted: /^(fast-forwarded|restored)/.test(line) };
+  return { lines: [head, `  ${line}`], acted: /^(fast-forwarded|restored|moved)/.test(line) };
 }

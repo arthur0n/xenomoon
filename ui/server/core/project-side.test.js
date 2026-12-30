@@ -20,6 +20,15 @@ import {
   tryEnsureIgnores,
 } from "./project-side.js";
 
+test("#334: only the install ignores .claude/library/; a server start adds no line", () => {
+  const boot = testTempDir("xm-projside-");
+  tryEnsureIgnores(boot, false);
+  assert.ok(!readFileSync(path.join(boot, ".gitignore"), "utf8").includes(".claude/library/"));
+  const install = testTempDir("xm-projside-");
+  ensureIgnores(install, false, true);
+  assert.ok(readFileSync(path.join(install, ".gitignore"), "utf8").split("\n").includes(".claude/library/")); // prettier-ignore
+});
+
 /** Run `fn` with a fresh temp dir (removed when the run ends). @param {(dir: string) => void} fn */
 function withTmp(fn) {
   fn(testTempDir("xm-projside-"));

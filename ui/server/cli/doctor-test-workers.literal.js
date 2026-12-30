@@ -148,12 +148,13 @@ function entryObject(s) {
   }
 }
 
-/** Null when code[from, to) is one project entry object, optionally inside one call such as
- * `defineProject({ … })`, where nothing that can set a limit is code; else why not.
+/** Null when code[from, to) is one project entry object, optionally inside `defineProject(` or
+ * `defineConfig(` (they return their argument), where nothing that can set a limit is code; else
+ * why not. Any other call around an entry may change it: code.
  * @param {string} code @param {Map<number, Literal>} strings @param {number} from
  * @param {number} to @returns {string | null} */
 export function entryWhy(code, strings, from, to) {
-  const call = /^[\w$.]+\s*\(\s*/.exec(code.slice(from, to));
+  const call = /^(?:defineProject|defineConfig)\s*\(\s*/.exec(code.slice(from, to));
   /** @type {State} */
   const s = { code: code.slice(0, to), strings, i: from + (call ? call[0].length : 0), why: null };
   skip(s);

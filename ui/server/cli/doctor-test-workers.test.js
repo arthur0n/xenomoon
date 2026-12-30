@@ -146,6 +146,35 @@ test("projects inside: a top limit holds for plain entries, none anywhere warns,
   assert.deepEqual(found, { uncapped: ["vitest.config.js"], unknown: [] });
 });
 
+test("projects inside, no top limit: one entry with none warns; every entry with its own is judged by the worst", () => {
+  const n = (/** @type {import("./doctor-test-workers.config.js").Limit} */ l) => (l.kind === "value" ? l.n : l.kind); // prettier-ignore
+  const a = `{ test: { name: "a" } }`;
+  const one = `{ test: { name: "b", maxWorkers: 1 } }`;
+  assert.equal(n(vitestConfigLimit(vitest(`projects: [${a}, ${one}]`), 4)), "none");
+  assert.equal(n(vitestConfigLimit(vitest(`projects: [${one}, ${a}]`), 4)), "none");
+  const two = `defineProject({ test: { name: "c", fileParallelism: false } })`;
+  assert.equal(n(vitestConfigLimit(vitest(`projects: [${one}, ${two}]`), 4)), 1);
+  const nine = `{ test: { maxWorkers: 9 } }`;
+  assert.equal(n(vitestConfigLimit(vitest(`projects: [${one}, ${nine}]`), 4)), 9);
+  assert.equal(n(vitestConfigLimit(vitest(`projects: [${nine}, ${one}]`), 4)), 9);
+  const bad = `{ test: { maxWorkers: "50%" } }`;
+  assert.equal(n(vitestConfigLimit(vitest(`projects: [${bad}, ${one}]`), 4)), NaN);
+  const found = findings("tw-mixed-", {
+    "package.json": JSON.stringify({ scripts: { test: "vitest run" } }),
+    "vitest.config.js": vitest(`projects: [${a}, ${one}]`),
+  });
+  assert.deepEqual(found, { uncapped: ["vitest.config.js"], unknown: [] });
+});
+
+test("projects inside: extends true in any spacing inherits the root, it is no other config", () => {
+  for (const e of ["extends : true", "extends:  true", "extends:true"]) {
+    const l = vitestConfigLimit(vitest(`maxWorkers: 4, projects: [{ ${e}, test: { name: "a" } }]`), 4); // prettier-ignore
+    assert.equal(/** @type {{ n?: number }} */ (l).n, 4, e);
+  }
+  const path = vitestConfigLimit(vitest(`maxWorkers: 4, projects: [{ extends: "./b.js", test: {} }]`), 4); // prettier-ignore
+  assert.match(String(/** @type {{ why?: string }} */ (path).why), /extends another config/);
+});
+
 test("a jest or vitest bin file started by node is read as that runner, with its --config", () => {
   const scripts = {
     a: "node --env-file=.env.test ./node_modules/jest/bin/jest.js --config cfg/j.cjs",
@@ -212,6 +241,12 @@ test("projects inside: a spread or a computed value in an entry, also nested, is
   assert.match(why(`{ test: { pool: { deep: { ...more } } } }`), /an entry has a spread inside/);
   assert.match(why(`{ test: limits }`), /an entry has a value computed in code/);
   assert.match(why(`defineProject({ test: { pool: pick() } })`), /computed in code/);
+  assert.match(why(`configure({ test: { maxWorkers: 4 } })`), /an entry comes from code/);
+  assert.match(why(`mergeConfig({ test: { maxWorkers: 4 } })`), /an entry comes from code/);
+  const wrapped = vitestConfigLimit(vitest(`projects: [configure({ test: { maxWorkers: 4 } })]`), 4); // prettier-ignore
+  assert.match(String(/** @type {{ why?: string }} */ (wrapped).why), /an entry comes from code/);
+  const kept = vitestConfigLimit(vitest(`maxWorkers: 4, projects: [defineConfig({ test: {} })]`), 4); // prettier-ignore
+  assert.equal(/** @type {{ n?: number }} */ (kept).n, 4);
 });
 
 test("projects inside: code where no limit can come from (exclude, include, name, plugins) keeps the top limit", () => {

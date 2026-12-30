@@ -37,12 +37,7 @@ import { cmdAttempt, cmdResolve } from "./issuekit-attempt.js";
 import { cmdRecord } from "./issuekit-record.js";
 import { cmdSize } from "./issuekit-size.js";
 import { cmdFinding, FINDING_SENTENCE_MAX } from "./issuekit-finding.js";
-import {
-  PIPELINE_LABELS,
-  ISSUEKIT_LABELS,
-  syncLabels,
-  printLabelReport,
-} from "./issuekit-labels.js";
+import { FRAMEWORK_LABELS, syncLabels, printLabelReport } from "./issuekit-labels.js";
 
 /** @typedef {import("./issuekit-lib.js").Flags} Flags */
 /** @typedef {import("./issuekit-lib.js").GhNode} GhNode */
@@ -78,7 +73,7 @@ function cmdInit(flags) {
   // The labels live where the issues are; `.issuekit.json` `repo` names the CODE repo (#140).
   const { code: repo, issues } = verbRepos(flags);
   console.log(`init: ${issues}${issues === repo ? "" : ` (issues; code repo ${repo})`}`);
-  const ok = printLabelReport(syncLabels(issues, [...PIPELINE_LABELS, ...ISSUEKIT_LABELS]));
+  const ok = printLabelReport(syncLabels(issues, FRAMEWORK_LABELS));
   // Do not bind the project to a repo whose label vocabulary the gates cannot use: a written
   // .issuekit.json says "this is set up", and the next stage would believe it.
   if (!ok)
@@ -159,15 +154,16 @@ function cmdLabelsInit(flags) {
   maybeSwitchUser(flags);
   const repo = resolveRepo(flags);
   console.log(`labels: ${repo}`);
-  if (!printLabelReport(syncLabels(repo, [...PIPELINE_LABELS, ...ISSUEKIT_LABELS])))
+  if (!printLabelReport(syncLabels(repo, FRAMEWORK_LABELS)))
     throw new Error("label setup is incomplete (see BLOCKING above)");
 }
 
 const HELP = `issuekit — searchable, deterministic GitHub-issue attempt log (standalone; gh + git + node)
 
   issuekit init [--repo R] [--user U] [--template]
-      Per-project setup (run when starting a project): create issuekit:* labels,
-      write .issuekit.json, optionally drop .github/ISSUE_TEMPLATE/issuekit.yml.
+      Per-project setup (run when starting a project): create the framework's labels
+      (pipeline, issuekit:*, and the intake's bug, feedback, design), write .issuekit.json,
+      optionally drop .github/ISSUE_TEMPLATE/issuekit.yml.
 
   issuekit search <terms…> [--state all|open|closed] [--limit N] [--full] [--repo R]
       SEARCH FIRST. Finds prior issues (title+body+comments, incl. closed) and prints
@@ -215,6 +211,7 @@ const HELP = `issuekit — searchable, deterministic GitHub-issue attempt log (s
   issuekit new --title "…" --from-file json|- [--label a,b] [--force] [--repo R]
       File an issue: the body is built from the intake fields (whatHappened, expected,
       steps, area, env). Title: one line, at most 120 characters. Over a limit: refused.
+      A missing bug, feedback or design label is created first; an unknown label is refused.
   issuekit show <#> [--repo R] [--piece contract|design|plan|proof|triage|screening|prd | --digest [--lane L] [--cap N] [--full]]
       --piece = exactly one piece, whole, never capped: contract (the issue body), design
       (the marked Design comment, else the newest old ANALYSIS comment), plan (the marked
@@ -228,10 +225,12 @@ const HELP = `issuekit — searchable, deterministic GitHub-issue attempt log (s
       Use it instead of raw \`gh issue view … --json comments\` dumps (token-audit issue-digest).
   issuekit patch <#> [--title ..] [--add-label a,b] [--remove-label a,b]
       Title and labels only. The body: record --kind contract (or prd).
+      --add-label creates a missing label of the framework's list first (e.g. design).
   issuekit close <#|issue address> [--reason completed|"not planned"]
       No comment: a result is record --kind proof, a root cause is resolve. An issue with a flow
       on the board closes at Proof; before Contract, or as "not planned", it closes at once.
   issuekit labels-init [--repo R]
+      Create every missing label of the framework's list, bug, feedback and design included.
   issuekit finding add <index#> --id <id> --verdict fix-now|later --line "<one sentence>"
   issuekit finding list <index#>
   issuekit finding done <index#> --id <id> --record findings/<slug>

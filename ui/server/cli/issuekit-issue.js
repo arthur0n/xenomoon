@@ -15,6 +15,7 @@ import {
   maybeSwitchUser,
 } from "./issuekit-lib.js";
 import { readFields } from "./issuekit-record.js";
+import { ensureLabels } from "./issuekit-labels.js";
 import { assertMayClose, closeTarget } from "./issuekit-close.js";
 import { KINDS, checkRecord, renderRecord, fieldList } from "../../lib/issue-kinds.js";
 import { TITLE_MAX } from "../../lib/issue-title.js";
@@ -127,6 +128,24 @@ function checkedIntake(flags, deps) {
   return { body, owner: gate.owner };
 }
 
+/** The trimmed, non-empty names of a comma list flag. @param {string | undefined} v @returns {string[]} */
+const labelList = (v) =>
+  (v ?? "")
+    .split(",")
+    .map((l) => l.trim())
+    .filter(Boolean);
+
+/** Create the missing framework labels of `labels` in `repo` (#332); a failure is refused with
+ * the verb and `nothing`. @param {string} repo @param {string[]} labels @param {GhFn} gh
+ * @param {string} verb @param {string} nothing */
+function labelsReady(repo, labels, gh, verb, nothing) {
+  try {
+    ensureLabels(repo, labels, /** @type {typeof realGh} */ (gh));
+  } catch (e) {
+    throw new Error(`${verb}: ${/** @type {Error} */ (e).message}. ${nothing}`, { cause: e });
+  }
+}
+
 /** @typedef {{ number?: number, title?: string, url?: string }} Hit */
 /** @param {GhFn} gh @param {string[]} args @returns {Hit[]} */
 function ghList(gh, args) {
@@ -174,7 +193,9 @@ export function cmdNew(pos, flags, deps = {}) {
     return;
   }
   const args = issueCreateArgs(repo, title);
-  if (flags.label) for (const l of String(flags.label).split(",")) args.push("--label", l.trim());
+  const labels = labelList(str(flags.label));
+  labelsReady(repo, labels, gh, "new", "Nothing was created.");
+  for (const l of labels) args.push("--label", l);
   const r = gh(args, { input: body });
   if (owner) log(`The owner asked for it: "${owner}"`);
   log(`created: ${r.out}`);
@@ -200,12 +221,12 @@ export function cmdPatch(num, flags, deps = {}) {
     if (bad) throw new Error(`patch: ${bad}. Nothing was changed.`);
     args.push("--title", title);
   }
-  for (const l of (str(flags["add-label"]) ?? "").split(",").filter(Boolean))
-    args.push("--add-label", l.trim());
-  for (const l of (str(flags["remove-label"]) ?? "").split(",").filter(Boolean))
-    args.push("--remove-label", l.trim());
+  const adds = labelList(str(flags["add-label"]));
+  for (const l of adds) args.push("--add-label", l);
+  for (const l of labelList(str(flags["remove-label"]))) args.push("--remove-label", l);
   if (args.length === 5)
     throw new Error("patch needs at least one of --title --add-label --remove-label");
+  labelsReady(repo, adds, gh, "patch", "Nothing was changed.");
   gh(args);
   log(`patched ✓ #${num}`);
 }

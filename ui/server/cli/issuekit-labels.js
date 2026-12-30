@@ -89,6 +89,18 @@ export const ISSUEKIT_LABELS = [
   { name: "issuekit:resolved", color: "0E8A16", description: "Verified fix logged via issuekit" },
 ];
 
+/** The labels the issue intake applies (plugin/skills/issue-intake/SKILL.md). Filing creates a
+ * missing one itself (`ensureLabels`, #332). @type {LabelSpec[]} */
+export const INTAKE_LABELS = [
+  { name: "bug", color: "D73A4A", description: "A defect: something does not work" },
+  { name: "feedback", color: "C5DEF5", description: "A note or request, not a defect" },
+  { name: "design", color: "BFD4F2", description: "Intent with a PRD on the design path" },
+];
+
+/** The ONE full list of the framework's labels: `init`, `labels-init`, `check-labels.js` and
+ * filing (`ensureLabels`) all read it. @type {LabelSpec[]} */
+export const FRAMEWORK_LABELS = [...PIPELINE_LABELS, ...ISSUEKIT_LABELS, ...INTAKE_LABELS];
+
 /**
  * Labels a repo may still carry from a stage that no longer exists. They are REPORTED, never
  * deleted: closed issues are the pipeline's history, and deleting a label rewrites that history
@@ -130,25 +142,53 @@ export function syncLabels(repo, specs) {
   };
 
   for (const spec of plan.missing) {
-    // No --force: it exists or it does not, and we only ever create.
-    const r = gh(
-      [
-        "label",
-        "create",
-        spec.name,
-        "-R",
-        repo,
-        "--color",
-        spec.color,
-        "--description",
-        spec.description,
-      ],
-      { allowFail: true },
-    );
-    if (r.status === 0) report.created.push(spec.name);
-    else report.failed.push({ name: spec.name, err: r.err || "gh label create failed" });
+    const err = createLabel(repo, spec);
+    if (err === null) report.created.push(spec.name);
+    else report.failed.push({ name: spec.name, err });
   }
   return report;
+}
+
+/** Create one label; null when made, else why not. No --force: it exists or it does not, and we
+ * only ever create. @param {string} repo @param {LabelSpec} spec @param {typeof gh} [ghFn]
+ * @returns {string | null} */
+function createLabel(repo, spec, ghFn = gh) {
+  const r = ghFn(
+    ["label", "create", spec.name, "-R", repo, "--color", spec.color, "--description", spec.description], // prettier-ignore
+    { allowFail: true },
+  );
+  return r.status === 0 ? null : r.err || "gh label create failed";
+}
+
+/**
+ * Before an issue is filed or labelled in `repo` (#332): create the labels of `names` that are in
+ * the framework's list (FRAMEWORK_LABELS) and missing there. One read of the repo's labels, and
+ * only when a name is on the list; one create per missing label; an existing label (any case) is
+ * not touched. In that same read, a name neither on the list nor on the repo is refused by name
+ * before anything is created; with no listed name, GitHub refuses an unknown one by name.
+ * Throws when the labels cannot be read, a name is unknown, or a label cannot be created.
+ * @param {string} repo @param {string[]} names @param {typeof gh} [ghFn] @returns {string[]} created
+ */
+export function ensureLabels(repo, names, ghFn = gh) {
+  const specs = FRAMEWORK_LABELS.filter((s) => names.includes(s.name));
+  if (!specs.length) return [];
+  const read = listLabels(repo, ghFn);
+  if (!read.labels) throw new Error(read.err, { cause: read.cause });
+  // An unknown name is refused before anything is created: a filing GitHub would refuse leaves
+  // no new label behind.
+  const have = new Set([...read.labels.keys()].map((k) => k.toLowerCase()));
+  const known = new Set(specs.map((s) => s.name));
+  const unknown = names.filter((n) => !known.has(n) && !have.has(n.toLowerCase()));
+  if (unknown.length)
+    throw new Error(`the label ${unknown.map((n) => `'${n}'`).join(", ")} is not on ${repo} and not on the framework's list`); // prettier-ignore
+  /** @type {string[]} */
+  const created = [];
+  for (const spec of diffLabels(read.labels, specs).missing) {
+    const err = createLabel(repo, spec, ghFn);
+    if (err !== null) throw new Error(`could not create the label ${spec.name} on ${repo}: ${err}`);
+    created.push(spec.name);
+  }
+  return created;
 }
 
 /**

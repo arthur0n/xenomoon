@@ -180,8 +180,10 @@ const ROWS = [
   { name: "attempt", args: ["attempt", "5", "--result", "failed", "--from-file", "in.json"], stdin: FIELDS, expect: [VIEW, COMMENT, "issues: issue edit 5"] }, // prettier-ignore
   { name: "resolve", args: ["resolve", "5", "--cause", "c", "--fix", "f", "--close"], expect: [VIEW, COMMENT, "issues: issue edit 5", "issues: issue close 5"] }, // prettier-ignore
   { name: "record", args: ["record", "5", "--kind", "waiting", "--from-file", "in.json"], stdin: JSON.stringify({ state: "waiting for the owner", decision: "A or B" }), expect: [COMMENT] }, // prettier-ignore
-  { name: "new", args: ["new", "--force", "--title", "A new thing", "--from-file", "in.json"], stdin: JSON.stringify({ whatHappened: "blank", steps: ["a", "b"] }), expect: ["issues: search issues A new thing", "issues: issue create"] }, // prettier-ignore
+  // #332: the missing intake label is ensured where the issue is filed, the issues repo.
+  { name: "new", args: ["new", "--force", "--title", "A new thing", "--from-file", "in.json", "--label", "feedback"], stdin: JSON.stringify({ whatHappened: "blank", steps: ["a", "b"] }), expect: ["issues: search issues A new thing", ...LABELS, "issues: issue create"] }, // prettier-ignore
   { name: "patch", args: ["patch", "5", "--add-label", "x"], expect: ["issues: issue edit 5"] },
+  { name: "patch design", args: ["patch", "5", "--add-label", "design"], expect: [...LABELS, "issues: issue edit 5"] }, // prettier-ignore
   { name: "close", args: ["close", "5"], expect: ["issues: issue close 5"] },
   { name: "branch", args: ["branch", "5"], expect: [VIEW, `${API}/git/ref/heads/main`, `${API}/git/refs`], out: /fix\/5-tracker-title/ }, // prettier-ignore
   { name: "branch sync", args: ["branch", "sync", "topic-sync"], prep: topic("topic-sync"), expect: [] }, // prettier-ignore

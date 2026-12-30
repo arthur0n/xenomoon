@@ -21,7 +21,7 @@ import { readdirSync, readFileSync, statSync, realpathSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { frameworkPluginDir } from "../core/project-domain.js";
-import { PIPELINE_LABELS, ISSUEKIT_LABELS, RETIRED_LABELS } from "./issuekit-labels.js";
+import { FRAMEWORK_LABELS, RETIRED_LABELS } from "./issuekit-labels.js";
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
 
@@ -46,7 +46,7 @@ const TEXT = /\.(md|sh|json|js|html)$/;
 
 /** Families CORE owns end-to-end: if the framework writes one of these, it must be canonical. */
 const CORE_FAMILIES = ["qa", "review", "sev", "uat"];
-const canonical = new Set([...PIPELINE_LABELS, ...ISSUEKIT_LABELS].map((l) => l.name));
+const canonical = new Set(FRAMEWORK_LABELS.map((l) => l.name));
 const retired = new Map(RETIRED_LABELS.map((r) => [r.name, r.why]));
 
 /** A label name is a LITERAL, never a pattern: `codex:solution-pass` has a `-`, and a future

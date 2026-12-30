@@ -63,6 +63,8 @@ the defect, and route the intent to the design path.
 
 **Label:** `bug` for a defect, `feedback` otherwise. An intent note filed here for tracking is
 `feedback` — **never `bug`**, because the label is what routes it later.
+A repo without `bug`, `feedback` or `design` is fine: `issuekit new` and `issuekit patch --add-label`
+create the missing label themselves. Any other unknown label is refused by name.
 
 **Several distinct problems in one note → one issue each.** A muddled issue cannot be triaged, fixed
 or closed as a unit, and it will be reopened for the half nobody addressed.

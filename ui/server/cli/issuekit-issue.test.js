@@ -9,14 +9,29 @@ import { renderRecord } from "../../lib/issue-kinds.js";
 /** @typedef {import("./issuekit-lib.js").RunResult} RunResult */
 /** @typedef {{ args: string[], input?: string }} Call */
 
-/** A fake gh: `search` answers `dups`, everything else succeeds. @param {unknown[]} [dups] */
-function fakeGh(dups = []) {
+/** A fake gh: `search` answers `dups`, `label list` the repo's `labels` (default: the intake's
+ * three; `null`: the read fails), `label create` adds one, everything else succeeds. `strict`: an
+ * issue create or edit naming a label the repo lacks fails as GitHub's does, by name.
+ * @param {unknown[]} [dups] @param {{ labels?: string[] | null, strict?: boolean }} [repo] */
+function fakeGh(dups = [], { labels = ["bug", "feedback", "design"], strict = false } = {}) {
   /** @type {Call[]} */
   const calls = [];
+  const have = new Set(labels ?? []);
   /** @param {string[]} args @param {{ input?: string }} [opts] @returns {RunResult} */
   const gh = (args, opts) => {
     calls.push({ args, input: opts?.input });
     if (args[0] === "search") return { status: 0, out: JSON.stringify(dups), err: "" };
+    if (args[0] === "label" && args[1] === "list")
+      return labels === null
+        ? { status: 1, out: "", err: "HTTP 403" }
+        : { status: 0, out: JSON.stringify([...have].map((name) => ({ name }))), err: "" };
+    if (args[0] === "label" && args[1] === "create") {
+      have.add(args[2] ?? "");
+      return { status: 0, out: "", err: "" };
+    }
+    const missing = args.find((a, i) => /^--(add-)?label$/.test(args[i - 1] ?? "") && !have.has(a));
+    if (strict && args[0] === "issue" && missing !== undefined)
+      throw new Error(`could not add label: '${missing}' not found`); // what gh says (#332)
     if (args[1] === "create")
       return { status: 0, out: "https://github.com/octo/app/issues/9", err: "" };
     return { status: 0, out: "", err: "" };
@@ -320,9 +335,10 @@ test("new: a valid file makes ONE issue create, the body on stdin ends with the 
 
 test("new: the duplicate stop comes before the create (a search first, no create); --force still searches, then creates once", () => {
   const dups = [{ number: 3, title: "Stats page blank", url: "https://x/3" }];
-  const stopped = fakeGh(dups);
+  // a missing listed label (#332) is not created before the duplicate stop
+  const stopped = fakeGh(dups, { labels: [] });
   run((d) => {
-    cmdNew([], NEW, d);
+    cmdNew([], { ...NEW, label: "feedback" }, d);
   }, stopped);
   assert.deepEqual(
     stopped.calls.map((c) => c.args[0]),
@@ -420,6 +436,83 @@ test("patch: a flag with no usable value changes nothing and calls no gh", () =>
     );
     assert.equal(fake.calls.length, 0);
   }
+});
+
+// ── #332: filing creates a missing label of the framework's list ─────────────────────────────
+
+/** The gh calls of `fake` as their first words. @param {ReturnType<typeof fakeGh>} fake */
+const verbs = (fake) => fake.calls.map((c) => c.args.slice(0, c.args[1] === "create" && c.args[0] === "label" ? 3 : 2).join(" ")); // prettier-ignore
+
+test("new: a missing intake label is created once, before the issue, in the repo it is filed in", () => {
+  const fake = fakeGh([], { labels: ["bug"], strict: true });
+  const r = run((d) => {
+    cmdNew([], { ...NEW, label: "bug,feedback" }, d);
+  }, fake);
+  assert.equal(r.error, null);
+  assert.deepEqual(verbs(fake), ["search issues", "label list", "label create feedback", "issue create"]); // prettier-ignore
+  const create = fake.calls.find((c) => c.args[1] === "create" && c.args[0] === "label");
+  assert.deepEqual(create?.args.slice(3, 5), ["-R", "octo/app"]);
+});
+
+test("new and patch: an existing label is left alone (one read, no create)", () => {
+  const fake = fakeGh([], { strict: true });
+  run((d) => {
+    cmdNew([], { ...NEW, label: "feedback" }, d);
+    cmdPatch("7", { "add-label": "design", repo: "octo/app" }, d);
+  }, fake);
+  assert.deepEqual(verbs(fake), ["search issues", "label list", "issue create", "label list", "issue edit"]); // prettier-ignore
+});
+
+test("patch --add-label design on a repo without it: created, then added", () => {
+  const fake = fakeGh([], { labels: [], strict: true });
+  const r = run((d) => {
+    cmdPatch("7", { "add-label": "design", repo: "octo/app" }, d);
+  }, fake);
+  assert.deepEqual(r.lines, ["patched ✓ #7"]);
+  assert.deepEqual(verbs(fake), ["label list", "label create design", "issue edit"]);
+});
+
+test("new: an unknown label is not created; GitHub's refusal names it and no issue is made", () => {
+  const fake = fakeGh([], { labels: [], strict: true });
+  const r = run((d) => {
+    cmdNew([], { ...NEW, label: "feedbck" }, d);
+  }, fake);
+  assert.match(r.error ?? "", /'feedbck' not found/);
+  assert.deepEqual(verbs(fake), ["search issues", "issue create"]);
+  assert.equal(r.lines.length, 0, "nothing printed as created");
+});
+
+test("new and patch: a listed label with an unknown one is refused by name before any label or issue is made", () => {
+  const fake = fakeGh([], { labels: [], strict: true });
+  const made = run((d) => {
+    cmdNew([], { ...NEW, label: "feedback,feedbck" }, d);
+  }, fake);
+  assert.match(made.error ?? "", /^new: the label 'feedbck' is not on octo\/app.*Nothing was created\.$/); // prettier-ignore
+  const edit = run((d) => {
+    cmdPatch("7", { "add-label": "design,desgin", repo: "octo/app" }, d);
+  }, fake);
+  assert.match(edit.error ?? "", /^patch: the label 'desgin' is not on octo\/app.*Nothing was changed\.$/); // prettier-ignore
+  assert.deepEqual(verbs(fake), ["search issues", "label list", "label list"]);
+});
+
+test("new and patch: labels that cannot be read are said plainly; nothing created, no issue", () => {
+  const fake = fakeGh([], { labels: null });
+  const made = run((d) => {
+    cmdNew([], { ...NEW, label: "feedback" }, d);
+  }, fake);
+  assert.match(made.error ?? "", /^new: cannot read octo\/app's labels \(HTTP 403\).*Nothing was created\.$/); // prettier-ignore
+  const edit = run((d) => {
+    cmdPatch("7", { "add-label": "design", repo: "octo/app" }, d);
+  }, fake);
+  assert.match(edit.error ?? "", /^patch: cannot read octo\/app's labels.*Nothing was changed\.$/);
+  assert.deepEqual(verbs(fake), ["search issues", "label list", "label list"]);
+});
+
+test("new: an issue the project session refuses creates no label", () => {
+  const fake = fakeGh([], { labels: [] });
+  const r = run((d) => { cmdNew([], { ...NEW, label: "feedback" }, d); }, fake, JSON.stringify(fields), { XENOMOON_PROJECT_SESSION: "1" }); // prettier-ignore
+  assert.match(r.error ?? "", /Nothing was created/);
+  assert.equal(fake.calls.length, 0);
 });
 
 test("close: --comment in any form is refused naming the replacements; zero gh calls", () => {

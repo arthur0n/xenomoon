@@ -7,8 +7,57 @@ import {
   printLabelReport,
   PIPELINE_LABELS,
   ISSUEKIT_LABELS,
+  FRAMEWORK_LABELS,
   listLabels,
+  ensureLabels,
 } from "./issuekit-labels.js";
+
+/** A fake gh over a repo holding `names` (null: the read fails). @param {string[] | null} names */
+function labelRepo(names) {
+  /** @type {string[][]} */
+  const calls = [];
+  /** @param {string[]} args */
+  const gh = (args) => {
+    calls.push(args);
+    if (args[1] === "list")
+      return names === null
+        ? { status: 1, out: "", err: "boom" }
+        : { status: 0, out: JSON.stringify(names.map((name) => ({ name }))), err: "" };
+    return { status: 0, out: "", err: "" };
+  };
+  return { gh, calls };
+}
+
+test("the one full list holds the intake's bug, feedback and design once, with every other set", () => {
+  const names = FRAMEWORK_LABELS.map((s) => s.name);
+  for (const n of ["bug", "feedback", "design"]) assert.ok(names.includes(n), n);
+  for (const s of [...PIPELINE_LABELS, ...ISSUEKIT_LABELS]) assert.ok(names.includes(s.name));
+  assert.equal(new Set(names).size, names.length, "no duplicate names");
+});
+
+test("ensureLabels: creates only the missing listed labels, in that repo; existing ones untouched", () => {
+  const repo = labelRepo(["bug", "Design", "area:x"]);
+  assert.deepEqual(ensureLabels("o/r", ["bug", "feedback", "design", "area:x"], repo.gh), ["feedback"]); // prettier-ignore
+  assert.deepEqual(
+    repo.calls.map((c) => c.slice(0, 5).join(" ")),
+    ["label list -R o/r --limit", "label create feedback -R o/r"],
+  );
+});
+
+test("ensureLabels: no listed name, no gh call; an unreadable inventory throws, never 'none'", () => {
+  const quiet = labelRepo([]);
+  assert.deepEqual(ensureLabels("o/r", ["feedbck", "area:x"], quiet.gh), []);
+  assert.equal(quiet.calls.length, 0);
+  const broken = labelRepo(null);
+  assert.throws(() => ensureLabels("o/r", ["feedback"], broken.gh), /cannot read o\/r's labels \(boom\)/); // prettier-ignore
+  assert.equal(broken.calls.length, 1, "nothing created after a failed read");
+});
+
+test("ensureLabels: a listed name with an unknown one is refused by name, in the one read, before any create", () => {
+  const repo = labelRepo([]);
+  assert.throws(() => ensureLabels("o/r", ["feedback", "feedbck"], repo.gh), /'feedbck' is not on o\/r/); // prettier-ignore
+  assert.deepEqual(repo.calls.map((c) => c[1]), ["list"], "one read, nothing created"); // prettier-ignore
+});
 
 /** @param {[string, string, string][]} rows */
 const repo = (rows) =>
@@ -124,7 +173,7 @@ test("a fresh repo gets the whole vocabulary, once", () => {
 });
 
 test("every canonical label has a colour GitHub will accept and a description", () => {
-  for (const spec of [...PIPELINE_LABELS, ...ISSUEKIT_LABELS]) {
+  for (const spec of FRAMEWORK_LABELS) {
     assert.match(spec.color, /^[0-9A-Fa-f]{6}$/, `${spec.name} colour must be a bare 6-digit hex`);
     assert.ok(spec.description.length > 10, `${spec.name} needs a description worth reading`);
   }

@@ -2,7 +2,7 @@
 // gatherPublishFacts with gh, git, the way and the config injected. No network, no disk.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { publishReady, gatherPublishFacts, CHECK_DEADLINE_MS } from "./publish-check.js";
+import { droppedOf, publishReady, publishVerdict, gatherPublishFacts, CHECK_DEADLINE_MS } from "./publish-check.js"; // prettier-ignore
 
 const DEV_MERGE = "d".repeat(40);
 const MAIN_MERGE = "m".repeat(40);
@@ -202,9 +202,16 @@ const fakeGh =
     return JSON.stringify(hit[1]());
   };
 
-/** @param {{ branch?: string, worktrees?: string, fail?: boolean }} o */
+/** `inside`: the branch has no commit outside the merged head; `dirty`: git status of its worktree.
+ * @param {{ branch?: string, worktrees?: string, fail?: boolean, inside?: boolean, dirty?: string }} o */
 const fakeGit = (o) => (/** @type {string[]} */ args) => {
   if (o.fail) throw new Error("git timed out after 20000 ms and was stopped");
+  if (args[0] === "merge-base") {
+    assert.deepEqual(args.slice(1), ["--is-ancestor", "refs/heads/fix/131", HEAD]);
+    if (!o.inside) throw new Error("exit 1");
+    return "";
+  }
+  if (args[0] === "-C") return o.dirty ?? "";
   return args[0] === "branch"
     ? (o.branch ?? "")
     : (o.worktrees ?? "worktree /p\nHEAD x\nbranch refs/heads/main\n");
@@ -298,6 +305,21 @@ test("gather: a merged PR with its branch and worktree left is refused, naming b
     missing(f),
     "branch fix/131 is still there — run issuekit cleanup --apply; worktree /w/xm-131 is still there",
   );
+});
+
+test("gather (#320): a left branch and worktree with nothing outside the merged head hold up nothing; a changed file does", () => {
+  const left = { branch: "  fix/131", worktrees: "worktree /p\nbranch refs/heads/main\n\nworktree /w/xm-131\nHEAD y\nbranch refs/heads/fix/131\n", inside: true }; // prettier-ignore
+  const read = (/** @type {Parameters<typeof fakeGit>[0]} */ git) => gatherPublishFacts(131, "/p", deps(WAYS.main, { body: "How far: merged", prs: [pr({})] }, git)); // prettier-ignore
+  assert.deepEqual(publishReady(read(left)), { ready: true });
+  // What it let pass goes with the move, for the task's note.
+  const dropped = "worktree /w/xm-131; local branch fix/131";
+  assert.deepEqual(publishVerdict(read(left)), { ready: true, landing: "merged", dropped });
+  const two = { ...read(left), repos: [{ child: "api", facts: read(left) }, { child: "web", facts: read({}) }] }; // prettier-ignore
+  assert.equal(
+    droppedOf(/** @type {any} */ (two)),
+    "api · worktree /w/xm-131; local branch fix/131",
+  );
+  assert.equal(missing(read({ ...left, dirty: "?? new.txt" })), "worktree /w/xm-131 is still there"); // prettier-ignore
 });
 
 test("gather: develop + merged keeps branch and worktree, notes it, and is ready", () => {

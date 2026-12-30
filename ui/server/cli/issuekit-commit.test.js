@@ -444,11 +444,9 @@ test("commit split: a failure on the 2nd commit keeps the 1st, names the kinds l
     writeFileSync(path.join(d, "a.js"), "a\n");
     writeFileSync(path.join(d, "a.test.js"), "t\n");
     writeFileSync(path.join(d, "notes.md"), "n\n");
-    const hook = path.join(d, ".git", "hooks", "pre-commit");
-    writeFileSync(
-      hook,
-      "#!/bin/sh\ngit diff --cached --name-only | grep -q '\\.test\\.' && exit 1\nexit 0\n",
-    );
+    // commit-msg, not pre-commit: a repo with a pre-commit hook is not split.
+    const hook = path.join(d, ".git", "hooks", "commit-msg");
+    writeFileSync(hook, "#!/bin/sh\ngrep -q '^test:' \"$1\" && exit 1\nexit 0\n");
     chmodSync(hook, 0o755);
   });
   const r = commitIn(dir, "fix: half (#5)");

@@ -3,7 +3,7 @@
 // on a throwaway bare repository; only the gh reads are answered here.
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { baseRepo, cleanRoots, commitFile, git, land, localBranches } from "../cli/issuekit-cleanup.fixture.js"; // prettier-ignore
 import { cleanupPart } from "./publish-parts.after.js";
@@ -78,8 +78,8 @@ async function cleanup(ctx, { view = {}, head = [], base = [], before, realOwner
   };
   const part = cleanupPart(io(run), realOwner ? undefined : () => null);
   const chain = /** @type {Record<string, unknown>} */ (/** @type {unknown} */ (ctx));
-  const r = /** @type {{ ok?: true, blocked?: string, text?: string }} */ (await part.run(chain));
-  return { r, pushes, text: r.text ?? "" };
+  const r = /** @type {{ ok?: true, note?: string, warn?: string, blocked?: string, text?: string }} */ (await part.run(chain)); // prettier-ignore
+  return { r, pushes, text: r.warn ?? r.text ?? "" };
 }
 
 /** @param {string} repo */
@@ -111,15 +111,19 @@ test("the run's own merged branch is deleted on origin with a lease on the merge
   assert.ok(!localBranches(repo).includes(MINE));
 });
 
-/** The branch is still on origin after the part, no delete was sent, and the answer says why.
- * @param {ReturnType<typeof merged>} fx @param {Awaited<ReturnType<typeof cleanup>>} got @param {RegExp | string} why */
-function stays(fx, got, why) {
+/** The branch is still on origin after the part, no delete was sent, and the answer says why: a
+ * warning (#320), or with `blocked` (the merge is no proven fact, or the branch has more work) a block.
+ * @param {ReturnType<typeof merged>} fx @param {Awaited<ReturnType<typeof cleanup>>} got @param {RegExp | string} why
+ * @param {boolean} [blocked] */
+function stays(fx, got, why, blocked = false) {
   assert.deepEqual(got.pushes, []);
   assert.ok(onOrigin(fx.repo).includes(fx.ctx.branch));
-  assert.equal(got.r.blocked, "cleanup-left");
+  assert.deepEqual([got.r.ok, got.r.blocked], blocked ? [undefined, "cleanup-left"] : [true, undefined]); // prettier-ignore
   const line = got.text.split("\n").filter((l) => l.includes("still on origin"));
   assert.equal(line.length, 1);
   assert.ok(typeof why === "string" ? line[0]?.endsWith(why) : why.test(line[0] ?? ""), line[0]);
+  // A warning names what stays and why, never a command (the main session may not run it).
+  if (!blocked) assert.doesNotMatch(got.text, /\bgit |--force|push --|branch -D|:refs\//);
 }
 
 test("stays: a branch this call did not both push and merge, or an adopted one", async () => {
@@ -141,7 +145,7 @@ test("stays: the tip moved after the merge", async () => {
   commitFile(fx.repo, "late.txt", "late");
   git(fx.repo, ["push", "-q", "origin", MINE]);
   git(fx.repo, ["switch", "-q", "main"]);
-  stays(fx, await cleanup(fx.ctx), `it is no longer at the merged commit ${fx.sha.slice(0, 7)}`);
+  stays(fx, await cleanup(fx.ctx), `it is no longer at the merged commit ${fx.sha.slice(0, 7)}`, true); // prettier-ignore
 });
 
 test("stays: the tip moves between the read and the delete; origin refuses by the lease", async () => {
@@ -174,7 +178,8 @@ test("stays: GitHub does not show the run's pull request merged at that commit (
     null,
   ]) {
     const fx = merged();
-    stays(fx, await cleanup(fx.ctx, { view }), /pull request #7 does not read as merged at/);
+    const warns = view?.isCrossRepository; // merged at the very commit: nothing else is on the branch
+    stays(fx, await cleanup(fx.ctx, { view }), /pull request #7 does not read as merged at/, !warns); // prettier-ignore
   }
 });
 
@@ -224,7 +229,7 @@ test("stays: the default branch of origin, though named like the issue's branch"
 
 test("stays: the pull request went into another branch than this run publishes to, or no way is recorded", async () => {
   const fx = merged();
-  stays(fx, await cleanup(fx.ctx, { view: { baseRefName: "feature/parent" } }), "pull request #7 went into feature/parent, not main"); // prettier-ignore
+  stays(fx, await cleanup(fx.ctx, { view: { baseRefName: "feature/parent" } }), "pull request #7 went into feature/parent, not main", true); // prettier-ignore
   const none = merged();
   stays(none, await cleanup({ ...none.ctx, ways: null }), "no way of working is recorded, so its target is not known"); // prettier-ignore
 });
@@ -250,9 +255,8 @@ test("origin refuses the delete: one line says so, and the local branch is still
   const fx = merged();
   git(fx.bare, ["config", "receive.denyDeletes", "true"]);
   const got = await cleanup(fx.ctx);
-  assert.equal(got.r.blocked, "cleanup-left");
+  assert.equal(got.r.ok, true);
   assert.match(got.text, /still on origin: origin did not delete it: .*deletion prohibited/);
-  assert.match(got.text, /^Left, the local cleanup did not run:/);
   assert.ok(onOrigin(fx.repo).includes(MINE));
   assert.ok(localBranches(fx.repo).includes(MINE));
 });
@@ -302,4 +306,112 @@ test("the chain hands push's branch and merge's commit to cleanup; a merge found
   ];
   await runChain(/** @type {any} */ (chain), {});
   assert.deepEqual(seen, [{ branch: BRANCH, remote: "origin" }, undefined]);
+});
+
+/** The merged project with the issue's worktree, and main changed since in the branch's own file, so
+ * `issuekit cleanup` cannot prove the branch by content and leaves both (#320). */
+function unproven() {
+  const fx = merged();
+  const tree = join(fx.root, "tree");
+  git(fx.repo, ["worktree", "add", "-q", tree, MINE]);
+  writeFileSync(join(fx.repo, "mine.txt"), "changed since\n");
+  git(fx.repo, ["commit", "-qam", "later change"]);
+  git(fx.repo, ["push", "-q", "origin", "main"]);
+  return { ...fx, tree, ctx: { ...fx.ctx, worktree: tree } };
+}
+
+test("merged, cleanup left the branch, its worktree and a main that is behind: the step removes them and says so", async () => {
+  const fx = unproven();
+  git(fx.repo, ["switch", "-qc", "fix/99-other", "main"]);
+  git(fx.repo, ["branch", "-qf", "main", "main~1"]);
+  writeFileSync(join(fx.repo, "wip.txt"), "another session's file\n");
+  const { r, text } = await cleanup(fx.ctx);
+  assert.deepEqual([r.ok, r.warn], [true, undefined], text);
+  for (const want of [`removed worktree ${fx.tree}`, `removed local branch ${MINE}`, "moved the local main up to origin/main"]) assert.ok(r.note?.includes(want), r.note); // prettier-ignore
+  assert.ok(!existsSync(fx.tree));
+  assert.deepEqual(localBranches(fx.repo), ["fix/99-other", "main"]);
+  assert.equal(git(fx.repo, ["rev-parse", "main"]), git(fx.repo, ["rev-parse", "origin/main"]));
+  assert.ok(existsSync(join(fx.repo, "wip.txt")));
+});
+
+/** The worktree and its local branch are both still there, and one warning line says why.
+ * @param {ReturnType<typeof unproven>} fx @param {Awaited<ReturnType<typeof cleanup>>} got @param {string} why */
+function treeStays(fx, got, why) {
+  assert.equal(got.r.warn, `worktree ${fx.tree} and its local branch ${MINE} stay: ${why}`, got.text); // prettier-ignore
+  assert.equal(got.r.ok, true);
+  assert.ok(existsSync(join(fx.tree, "mine.txt")));
+  assert.ok(localBranches(fx.repo).includes(MINE));
+}
+
+test("a worktree with ignored files goes, its line gives their count; one with files git is told to skip stays", async () => {
+  const env = unproven();
+  writeFileSync(join(env.repo, ".git", "info", "exclude"), ".xenomoon/\n.env\nbuild/\n");
+  writeFileSync(join(env.tree, ".env"), "KEY=made-up\n");
+  mkdirSync(join(env.tree, "build"));
+  writeFileSync(join(env.tree, "build", "out.js"), "x\n");
+  const { r, text } = await cleanup(env.ctx);
+  assert.deepEqual([r.ok, r.warn], [true, undefined], text);
+  assert.ok(r.note?.split("\n").includes(`removed worktree ${env.tree} with 2 ignored files or folders`), r.note); // prettier-ignore
+  assert.ok(!existsSync(env.tree));
+  assert.ok(!localBranches(env.repo).includes(MINE));
+  for (const flag of ["--skip-worktree", "--assume-unchanged"]) {
+    const fx = unproven();
+    git(fx.tree, ["update-index", flag, "a.txt"]);
+    writeFileSync(join(fx.tree, "a.txt"), "hidden change\n");
+    treeStays(fx, await cleanup(fx.ctx), "it holds 1 file git was told not to check");
+  }
+});
+
+test("a locked worktree stays with its branch: one warning line", async () => {
+  const fx = unproven();
+  git(fx.repo, ["worktree", "lock", fx.tree]);
+  treeStays(fx, await cleanup(fx.ctx), "it is locked");
+});
+
+test("the branch checked out in the main checkout stays, with a warning", async () => {
+  const fx = unproven();
+  git(fx.repo, ["worktree", "remove", fx.tree]);
+  git(fx.repo, ["switch", "-q", MINE]);
+  const { r } = await cleanup({ ...fx.ctx, worktree: fx.repo });
+  assert.equal(r.warn, `local branch ${MINE} stays: it is checked out in the main checkout`);
+  assert.ok(localBranches(fx.repo).includes(MINE));
+});
+
+/** Blocked, and the worktree (when there is one) and the local branch are as they were.
+ * @param {ReturnType<typeof unproven>} fx @param {Awaited<ReturnType<typeof cleanup>>} got */
+function untouched(fx, got) {
+  assert.equal(got.r.blocked, "cleanup-left", got.text);
+  assert.ok(localBranches(fx.repo).includes(fx.ctx.branch));
+}
+
+test("each guard alone blocks: a level's name, a sha that is not a full one, a worktree's own commit, a branch's own commit", async () => {
+  const level = merged("develop");
+  untouched({ ...level, tree: "" }, await cleanup(level.ctx));
+  const short = unproven();
+  untouched(short, await cleanup(short.ctx, { view: { headRefOid: short.sha.slice(0, 12) } }));
+  assert.ok(existsSync(short.tree));
+  const tree = unproven();
+  git(tree.tree, ["switch", "-q", "--detach"]);
+  commitFile(tree.tree, "late.txt", "late");
+  untouched(tree, await cleanup(tree.ctx));
+  assert.ok(existsSync(join(tree.tree, "late.txt")));
+  const tip = unproven();
+  commitFile(tip.tree, "late.txt", "late");
+  git(tip.repo, ["worktree", "remove", tip.tree]);
+  untouched(tip, await cleanup(tip.ctx));
+});
+
+test("merged, but a leftover holds unmerged work (a commit, a file, a commit on main): blocked, nothing removed", async () => {
+  const commit = unproven();
+  commitFile(commit.tree, "late.txt", "late");
+  const file = unproven();
+  writeFileSync(join(file.tree, "late.txt"), "late\n");
+  const main = unproven();
+  commitFile(main.repo, "local.txt", "not pushed");
+  for (const fx of [commit, file, main]) {
+    const { r, text } = await cleanup(fx.ctx);
+    assert.equal(r.blocked, "cleanup-left", text);
+    assert.ok(existsSync(fx.tree));
+    assert.ok(localBranches(fx.repo).includes(MINE));
+  }
 });

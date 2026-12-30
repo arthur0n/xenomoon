@@ -40,7 +40,7 @@ export const emptyFacts = (n, inHome) => ({
 });
 
 /** `text` said of the child `child`. @param {string} child @param {string} text */
-const named = (child, text) => `${child} · ${text}`;
+export const named = (child, text) => `${child} · ${text}`;
 
 /** The issue as these lines name it: a repo key as `x#12` (#265), else in the project's form.
  * @param {Pick<PublishFacts, "issue" | "form">} f */

@@ -38,20 +38,42 @@ export function containedVerdict(name, base) {
 
 /** The content proof itself, on two exact refs: every file the work touched since it left the
  * base is byte-equal in the base. `cleanup` calls it with the commit sha it will act on.
- * @param {string} B @param {string} N */
-export function contentVerdict(B, N) {
-  const files = changedFiles(B, N);
+ * `deepen`: may a shallow clone get its missing history (touchedRange)?
+ * @param {string} B @param {string} N @param {boolean} [deepen] */
+export function contentVerdict(B, N, deepen = true) {
+  const files = changedFiles(B, N, deepen);
   if (!files.length) return { contained: true, files: [], differing: [] };
   const differing = files.filter((f) => fileDiffers(B, N, f));
   return { contained: differing.length === 0, files, differing };
 }
 
-/** The files touched on `N` since it left `B`, read NUL-delimited and untrimmed (`-z`), so
+const isShallow = () =>
+  run("git", ["rev-parse", "--is-shallow-repository"], { allowFail: true }).out === "true";
+
+/** The range `N`'s touched files are read over: since the merge base with `B`. With none (git exits
+ * 1), a shallow clone first gets its missing history (#320; not without `deepen`). Still none (unrelated or rewritten
+ * history): what `N` touched cannot be known, so every file that differs counts, and only a commit
+ * byte-equal to the base is contained.
+ * @param {string} B @param {string} N @param {boolean} deepen @returns {string} */
+function touchedRange(B, N, deepen) {
+  /** @param {string[]} args */
+  const g = (...args) => run("git", args, { allowFail: true });
+  const noBase = () => g("merge-base", B, N).status === 1;
+  if (!noBase()) return `${B}...${N}`;
+  if (deepen && isShallow()) {
+    g("fetch", "--unshallow", "origin");
+    if (!noBase()) return `${B}...${N}`;
+  }
+  return `${B}..${N}`;
+}
+
+/** The files touched on `N` since it left `B` (touchedRange), read NUL-delimited and untrimmed (`-z`), so
  * core.quotePath quoting or a space at a name's edge never yields a name that is not the file's.
  * `--no-renames` lists a rename's source too; `--ignore-submodules=none` overrides config that hides
  * a gitlink change; `--no-ext-diff --no-textconv` keep diff.external and textconv helpers out.
- * @param {string} B @param {string} N @returns {string[]} */
-function changedFiles(B, N) {
+ * @param {string} B @param {string} N @param {boolean} deepen @returns {string[]} */
+function changedFiles(B, N, deepen) {
+  const range = touchedRange(B, N, deepen);
   const r = spawnSync(
     "git",
     [
@@ -62,14 +84,14 @@ function changedFiles(B, N) {
       "--ignore-submodules=none",
       "--name-only",
       "-z",
-      `${B}...${N}`,
+      range,
     ],
     {
       encoding: "utf8",
       maxBuffer: 64 * 1024 * 1024,
     },
   );
-  if (r.status !== 0) throw new Error(`git diff ${B}...${N}: ${(r.stderr || "failed").trim()}`);
+  if (r.status !== 0) throw new Error(`git diff ${range}: ${(r.stderr || "failed").trim()}`);
   return r.stdout.split("\0").filter(Boolean);
 }
 
@@ -116,8 +138,9 @@ export function cmdBranchContained(name, flags) {
  * @typedef {{ kind: "worktree" | "local" | "remote", name: string, sha: string, mark: string,
  *   detail: string, removable: boolean, after?: string }} Item */
 /** `baseSha` is the base tip: a branch or worktree still on it has no work of its own yet.
+ * `unread`: why the proof of a commit could not be read, "" when it was.
  * @typedef {{ base: string, keep: Set<string>, mainBranch: string, mainPath: string,
- *   herePath: string, proven: (sha: string) => boolean, baseSha?: string }} Ctx */
+ *   herePath: string, proven: (sha: string) => boolean, unread?: (sha: string) => string, baseSha?: string }} Ctx */
 
 /** @param {string} p */
 const real = (p) => {
@@ -193,6 +216,12 @@ function nameKept(name, ctx) {
  * cleanup run must not remove it. @param {string} sha @param {Ctx} ctx */
 const atBaseTip = (sha, ctx) => Boolean(ctx.baseSha) && sha === ctx.baseSha;
 
+/** An item whose commit is not proven in the base. @param {Item} item @param {Ctx} ctx @returns {Item} */
+function notProven(item, ctx) {
+  const why = ctx.unread?.(item.sha);
+  return why ? kept(item, `could not be compared: ${why}`) : { ...item, mark: "not merged" };
+}
+
 /** @param {Tree} t @param {Ctx} ctx @returns {Item} */
 export function classifyTree(t, ctx) {
   /** @type {Item} */
@@ -216,9 +245,7 @@ export function classifyTree(t, ctx) {
   if (byName) return kept(item, `on ${t.branch} (${byName})`);
   if (atBaseTip(t.head, ctx)) return kept(item, `no work of its own yet (tip = ${ctx.base})`);
   if (!ctx.proven(t.head))
-    return t.branch
-      ? { ...item, mark: "not merged" }
-      : kept(item, "detached, commit not proven in the base");
+    return t.branch ? notProven(item, ctx) : kept(item, "detached, commit not proven in the base");
   return { ...item, mark: "merged", detail: `${item.detail} clean`, removable: true };
 }
 
@@ -232,7 +259,7 @@ export function classifyLocal(b, ctx, treeOf) {
   const byName = nameKept(b.name, ctx);
   if (byName) return kept(item, byName);
   if (atBaseTip(b.sha, ctx)) return kept(item, `no work of its own yet (tip = ${ctx.base})`);
-  if (!ctx.proven(b.sha)) return { ...item, mark: "not merged" };
+  if (!ctx.proven(b.sha)) return notProven(item, ctx);
   const tree = treeOf.get(b.name);
   if (tree && !tree.removable) return kept(item, `checked out in kept worktree ${tree.name}`);
   if (!tree) return { ...item, mark: "merged", removable: true };
@@ -258,7 +285,7 @@ function classifyRemote(b, ctx) {
     removable: false,
   };
   if (b.name === ctx.base || ctx.keep.has(b.name)) return kept(item, "protected branch");
-  return { ...item, mark: ctx.proven(b.sha) ? "merged" : "not merged" };
+  return ctx.proven(b.sha) ? { ...item, mark: "merged" } : notProven(item, ctx);
 }
 
 /** The ref the proof reads the base from, fully qualified (a tag of the same name never
@@ -274,13 +301,26 @@ function baseRefOf(base) {
   throw new Error(`cleanup: base branch not found: ${base} (neither local nor origin)`);
 }
 
-/** Proof per exact commit, cached: the same sha is proven once.
- * @param {string} baseRef @returns {(sha: string) => boolean} */
-function makeProver(baseRef) {
+/** Proof per exact commit, cached: the same sha is proven once. A commit git cannot compare is not
+ * proven, and `unread` says why: it stops no other one.
+ * @param {string} baseRef @param {boolean} deepen @returns {Required<Pick<Ctx, "proven" | "unread">>} */
+function makeProver(baseRef, deepen) {
   /** @type {Map<string, boolean>} */ const seen = new Map();
-  return (sha) => {
-    if (!seen.has(sha)) seen.set(sha, contentVerdict(baseRef, sha).contained);
-    return seen.get(sha) === true;
+  /** @type {Map<string, string>} */ const failed = new Map();
+  const prove = (/** @type {string} */ sha) => {
+    try {
+      return contentVerdict(baseRef, sha, deepen).contained;
+    } catch (e) {
+      failed.set(sha, (e instanceof Error ? e.message : String(e)).split("\n")[0] ?? "");
+      return false;
+    }
+  };
+  return {
+    proven: (sha) => {
+      if (!seen.has(sha)) seen.set(sha, prove(sha));
+      return seen.get(sha) === true;
+    },
+    unread: (sha) => failed.get(sha) ?? "",
   };
 }
 
@@ -325,7 +365,7 @@ export function collectLeftovers(flags) {
     mainBranch,
     mainPath: real(trees[0]?.path ?? ""),
     herePath: real(run("git", ["rev-parse", "--show-toplevel"]).out),
-    proven: makeProver(baseSha),
+    ...makeProver(baseSha, Boolean(flags.apply)),
     baseSha,
   };
   const treeItems = trees.map((t) => classifyTree(t, ctx));
@@ -344,12 +384,13 @@ export function collectLeftovers(flags) {
 }
 
 /** Remove one proven worktree, re-checking first that it is still clean on the proven commit.
- * @param {Item} item @returns {Item} */
-function applyTree(item) {
+ * `cwd`: the checkout git runs in (default this process's); the publish tool's cleanup step uses it too.
+ * @param {Item} item @param {string} [cwd] @returns {Item} */
+export function applyTree(item, cwd) {
   if (treeState(item.name) !== "clean") return kept(item, "changed since the proof");
   const head = run("git", ["-C", item.name, "rev-parse", "HEAD"], { allowFail: true }).out;
   if (head !== item.sha) return kept(item, "its commit moved since the proof");
-  const r = run("git", ["worktree", "remove", item.name], { allowFail: true });
+  const r = run("git", ["worktree", "remove", item.name], { allowFail: true, cwd });
   if (r.status !== 0) return kept(item, `git refused: ${r.err.split("\n")[0]}`);
   return { ...item, mark: "removed" };
 }
@@ -367,17 +408,18 @@ export function deleteBranchAt(name, sha, cwd) {
 
 /** Delete one proven local branch only while it still points to the proven commit and no
  * worktree has checked it out since (update-ref, unlike `branch -D`, does not check that).
- * @param {Item} item @param {Set<string>} goneTrees @returns {Item} */
-function applyLocal(item, goneTrees) {
+ * @param {Item} item @param {Set<string>} goneTrees @param {string} [cwd] as applyTree's @returns {Item} */
+export function applyLocal(item, goneTrees, cwd) {
   if (item.after && !goneTrees.has(item.after))
     return kept(item, `its worktree ${item.after} was kept`);
-  const trees = parseWorktrees(run("git", ["worktree", "list", "--porcelain"]).out);
+  const trees = parseWorktrees(run("git", ["worktree", "list", "--porcelain"], { cwd }).out);
   const holder = trees.find((t) => t.branch === item.name);
   if (holder) return kept(item, `checked out in worktree ${holder.path}`);
-  const r = deleteBranchAt(item.name, item.sha);
+  const r = deleteBranchAt(item.name, item.sha, cwd);
   if (r.status === 0) return { ...item, mark: "removed", detail: `was ${item.sha.slice(0, 9)}` };
   const now = run("git", ["rev-parse", "--verify", "--quiet", `refs/heads/${item.name}`], {
     allowFail: true,
+    cwd,
   }).out;
   if (now !== item.sha) return kept(item, "it moved since the proof");
   return kept(item, `git refused: ${r.err.split("\n")[0]}`);
@@ -462,6 +504,10 @@ export async function cmdCleanup(flags) {
   );
   if (found.fetchNote)
     console.log(`note: ${found.fetchNote} — origin branches are as last fetched`);
+  if (!flags.apply && isShallow())
+    console.log(
+      "note: this clone is shallow and was not deepened (--apply may do it) — a merged branch can read as not merged",
+    );
   printSection("worktrees:", found.treeItems, Boolean(flags.apply));
   for (const line of swept) console.log(`  ${line}`);
   printSection("local branches:", found.locals, Boolean(flags.apply));

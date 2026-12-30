@@ -25,7 +25,7 @@ import { MAX_WHY } from "../../../lib/card-context.js";
 import { flowHoldRefusal } from "./flow-task.holds.js";
 import { landRefusal } from "./flow-task.library.js";
 import { publishNote } from "./flow-task.publish.js";
-import { withLanding } from "./flow-task.landing.js";
+import { moveNote, withLanding } from "./flow-task.landing.js";
 import {
   listsMove,
   outsideDefaults,
@@ -360,8 +360,9 @@ function askWayOut(allowed, key) {
 
 /** May issue `issue` leave Publish for Waiting for the proof? Answers like designReady. The
  * tasks store builds it from publish-check.js (gh and git reads); this file never reads them.
- * `landing` on a pass: what it saw land (#155), kept on the state by withLanding.
- * @typedef {(issue: string) => { ready: true, landing?: "merged" } | { ready: false, missing: string }} PublishCheck */
+ * `landing` on a pass: what it saw land (#155), kept on the state by withLanding; `dropped`: the
+ * leftovers it let pass (#320), kept in the task's note by moveNote.
+ * @typedef {(issue: string) => { ready: true, landing?: "merged", dropped?: string } | { ready: false, missing: string }} PublishCheck */
 
 /** The move whose check reads GitHub and git, run for every flow, old ones included (#131). */
 const PUBLISH_MOVE = "publish>waiting-proof";
@@ -408,9 +409,9 @@ const MOVE_CHECKS = Object.freeze({
 const noSlices = (current, key) => key === "build>review" && current.route === "small";
 
 /** Why the move `key` of `current` is refused by its check or the library rule (`missing`, null
- * when it is not), and what the Publish check saw land (#155).
+ * when it is not), what the Publish check saw land (#155) and the leftovers it let pass (#320).
  * @param {FlowState} current @param {string} key `from>to` @param {string} issue @param {FlowOpts} opts
- * @returns {{ missing: string | null, landing?: "merged", outside?: import("../../../lib/types.js").OutsideLanding }} */
+ * @returns {{ missing: string | null, landing?: "merged", dropped?: string, outside?: import("./flow-task.outside.js").OutsideRecord }} */
 function moveMissing(current, key, issue, opts) {
   const check =
     key === PUBLISH_MOVE
@@ -419,8 +420,10 @@ function moveMissing(current, key, issue, opts) {
         ? MOVE_CHECKS[key]?.(current)
         : undefined;
   if (check && !check.ready) return { missing: check.missing };
-  const landing = /** @type {{ landing?: "merged" } | undefined} */ (check)?.landing;
-  return { missing: landRefusal(key, issue, opts.unlandedCount), landing };
+  const { landing, dropped } = /** @type {{ landing?: "merged", dropped?: string }} */ (
+    check ?? {}
+  );
+  return { missing: landRefusal(key, issue, opts.unlandedCount), landing, dropped };
 }
 
 /**
@@ -434,20 +437,21 @@ function moveMissing(current, key, issue, opts) {
  * A refusal and a forced waiting state (budget) pass unchanged.
  * @param {FlowState} current @param {{ state?: FlowState, error?: string, done?: boolean }} res @param {string} issue
  * @param {FlowOpts} [opts]
- * @returns {{ state?: FlowState, error?: string, done?: boolean }} */
+ * @returns {{ state?: FlowState, error?: string, done?: boolean, dropped?: string }} */
 export function flowRules(current, res, issue, opts = {}) {
   if (!res.state || res.error) return res;
   const held = hold(current, res, opts);
   if (held !== res) return held;
   const to = res.state.at;
-  const { missing, landing, outside } =
+  /** @type {ReturnType<typeof moveMissing>} */
+  const { missing, landing, outside, dropped } =
     outsideGate(current, to, issue, opts) ??
     moveMissing(current, `${current.at}>${to}`, issue, opts);
   if (missing)
     return {
       error: `op "flow" refused: the move ${DISPLAY_NAMES[current.at] ?? current.at} → ${DISPLAY_NAMES[to] ?? to} is refused for ${issueLabel(issue)}: ${missing}`,
     };
-  const landed = withLanding(res, landing, outside);
+  const landed = withLanding(dropped ? { ...res, dropped } : res, landing, outside);
   const drop = dropsOf(current, to);
   if (!drop) return landed;
   return { ...landed, state: applyDrop(/** @type {FlowState} */ (landed.state), drop) };
@@ -755,6 +759,13 @@ const startTo = (op) => (op._route === "bug" ? "triage" : op.to);
  * @param {FlowState} state @param {string | undefined} session @returns {FlowState} */
 export const withHolder = (state, session) => (session ? { ...state, session } : state);
 
+/** The note the move `res` of `open` writes (moveNote), or no field. @param {Task | undefined} open
+ * @param {string | undefined} said @param {ReturnType<typeof flowRules>} res @returns {{ note?: string }} */
+function noteField(open, said, res) {
+  const note = moveNote(stateOf(open)?.at, open?.note, said ?? undefined, res.dropped);
+  return note === undefined ? {} : { note };
+}
+
 /**
  * The FLOW task of one issue, driven by the flow machine (flow-machine.js): the caller
  * names the issue and the move (`to`); the machine decides, and the task stores the
@@ -810,7 +821,7 @@ export function setFlow(list, op, now, opts = {}) {
   const fields = {
     flow: state,
     title: flowTitle(state),
-    ...(op.note != null ? { note: String(op.note).slice(0, 500) } : {}),
+    ...noteField(open, op.note, res),
     ...(res.done ? { status: /** @type {Task["status"]} */ ("done") } : {}),
   };
   const info = flowLine(state, !open && !!state.placed, !!res.done, rules);

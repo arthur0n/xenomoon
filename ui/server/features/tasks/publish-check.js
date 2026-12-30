@@ -16,7 +16,7 @@ import { homeChild, homeOfKey, issueRefForm, renderIssueRef } from "../../../lib
 import { deploysOnPush, projectWorkflows } from "../../../lib/deploy-workflows.js";
 import { loadWorkspace } from "../../../lib/workspace.js";
 import { issueLabel, parseIssueRef } from "../../../lib/issue-ref.js";
-import { emptyFacts, gatherRepos, reposLanding, reposReady } from "./publish-check.repos.js";
+import { emptyFacts, gatherRepos, named, reposLanding, reposReady } from "./publish-check.repos.js";
 import { issueHome } from "./publish-check.home.js";
 
 /** @typedef {import("../../../lib/ways-of-working.js").WaysOfWorking} WaysOfWorking */
@@ -43,11 +43,12 @@ export const CHECK_DEADLINE_MS = 30_000;
  * does not); null when not read.
  * `deployWorkflow`: the workflow whose run is read; `deployFound`: set only when `.issuekit.json`
  * names none, the workflows of the code folder that deploy on push to main (one is then used, #138).
- * `branchLeft` / `worktrees`: local leftovers of the PR's head branch in the project folder.
+ * `branchLeft` / `worktrees`: local leftovers of the PR's head branch in the project folder
+ * that may hold unmerged work (leftovers); `dropped` names the ones that hold none (#320).
  * @typedef {{ issue: string, errors: string[], howFar: HowFar, ways: WaysOfWorking | null,
  *   pr: CitingPr | null, promotion: { number: number, mergeCommit: string } | null,
  *   mainCommit: string | null, deployWorkflow: string, deployFound?: string[], run: IssueDeployVerdict | null,
- *   branchLeft: boolean, worktrees: string[], note?: string, form?: VerbRepos["form"],
+ *   branchLeft: boolean, worktrees: string[], dropped?: string, note?: string, form?: VerbRepos["form"],
  *   repos?: import("./publish-check.repos.js").RepoFacts[], inHome?: boolean }} PublishFacts */
 // `inHome` (#283): the repo read is the issue's home, where `(#N)` and `fix/N-…` name `x#N` too.
 // `form`: how the project cites an issue (#140); omitted = "hash" (`#N` / `(#N)`).
@@ -186,14 +187,24 @@ export function publishReady(f) {
 
 /**
  * The board move's answer (#155): publishReady, and on a pass what the facts show landed
- * (landingOf), which the move records on the flow state (flow-task.landing.js).
- * @param {PublishFacts} f @returns {Readiness | { ready: true, note?: string, landing: "merged" }}
+ * (landingOf), which the move records on the flow state, and the leftovers it let pass (droppedOf),
+ * which the move keeps in the task's note (flow-task.landing.js).
+ * @param {PublishFacts} f @returns {Readiness | { ready: true, note?: string, landing?: "merged", dropped?: string }}
  */
 export function publishVerdict(f) {
   const r = publishReady(f);
-  const landing = r.ready ? landingOf(f) : undefined;
-  return r.ready && landing ? { ...r, landing } : r;
+  if (!r.ready) return r;
+  const landing = landingOf(f);
+  const dropped = droppedOf(f);
+  return { ...r, ...(landing ? { landing } : {}), ...(dropped ? { dropped } : {}) };
 }
+
+/** The leftovers that hold no work outside the merged pull request, "" when none; at a workspace each
+ * named for its child. @param {PublishFacts} f @returns {string} */
+export const droppedOf = (f) =>
+  f.repos
+    ? f.repos.flatMap((r) => (r.facts.dropped ? [named(r.child, r.facts.dropped)] : [])).join("; ")
+    : (f.dropped ?? "");
 
 // ── reading the facts ────────────────────────────────────────────────────────
 
@@ -408,15 +419,30 @@ function attempt(errors, what, read, fallback) {
   }
 }
 
-/** Local branch and worktrees of `head` in the project folder.
- * @param {(a: string[]) => string} git @param {string} head */
-function leftovers(git, head) {
-  const branchLeft = git(["branch", "--list", head]).trim() !== "";
-  const worktrees = git(["worktree", "list", "--porcelain"])
+/** Local branch and worktrees of `head` in the project folder that may hold work the pull request
+ * merged at `merged` does not (#320): a branch inside that commit, and its worktree with no changed
+ * or untracked file, hold up nothing: they are only named, in `dropped`.
+ * @param {(a: string[]) => string} git @param {string} head @param {string} merged */
+function leftovers(git, head, merged) {
+  const ref = `refs/heads/${head}`;
+  const proven = (/** @type {() => boolean} */ read) => {
+    try {
+      return read();
+    } catch {
+      return false;
+    }
+  };
+  const there = git(["branch", "--list", head]).trim() !== "";
+  // exits 1, so throws, when the branch has a commit outside `merged`
+  const inside = there && !!merged && proven(() => (git(["merge-base", "--is-ancestor", ref, merged]), true)); // prettier-ignore
+  const all = git(["worktree", "list", "--porcelain"])
     .split(/\n\s*\n/)
-    .filter((b) => b.split("\n").includes(`branch refs/heads/${head}`))
+    .filter((b) => b.split("\n").includes(`branch ${ref}`))
     .map((b) => (b.split("\n")[0] ?? "").replace(/^worktree /, ""));
-  return { branchLeft, worktrees };
+  const worktrees = all.filter((p) => !inside || !proven(() => !git(["-C", p, "status", "--porcelain", "--untracked-files=all"]).trim())); // prettier-ignore
+  const passed = all.filter((p) => !worktrees.includes(p)).map((p) => `worktree ${p}`);
+  if (inside) passed.push(`local branch ${head}`);
+  return { branchLeft: there && !inside, worktrees, dropped: passed.join("; ") };
 }
 
 /** The deploy workflow of the project's `.issuekit.json` (where `issuekit deploy-check` reads it).
@@ -442,18 +468,17 @@ function gatherPr(f, io, repo, ways, target, stop) {
   );
   const pr = f.pr;
   if (!pr?.merged || !stopAllows(stop, "merge", ways)) return;
-  const none = { branchLeft: false, worktrees: [] };
-  Object.assign(
-    f,
-    attempt(
-      e,
-      `the local branch and worktrees of ${pr.headRefName}`,
-      () => leftovers(io.git, pr.headRefName),
-      none,
-    ),
+  const none = { branchLeft: false, worktrees: [], dropped: "" };
+  const { dropped, ...left } = attempt(
+    e,
+    `the local branch and worktrees of ${pr.headRefName}`,
+    () => leftovers(io.git, pr.headRefName, pr.headRefOid),
+    none,
   );
-  if (ways.way !== "pr-into-develop") return;
+  Object.assign(f, left);
   const onMain = stopLandsOnMain(stop, ways);
+  if (dropped && onMain) f.dropped = dropped; // before main they are kept on purpose
+  if (ways.way !== "pr-into-develop") return;
   if (!onMain) f.note = KEPT;
   if (!stopAllows(stop, "pr-main", ways)) return;
   const state = onMain ? "merged" : "open";

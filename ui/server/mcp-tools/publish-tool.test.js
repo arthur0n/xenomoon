@@ -503,3 +503,18 @@ test("exitOf (#201): under goLive ci only live is Waiting for the proof; under n
     assert.equal(exitOf(none, "commit"), "ready-not-published", way);
   }
 });
+
+test("(#320) a cleanup that only warns: the issue goes on, the answer and the task's note carry the warning; a later publish without one clears it", async () => {
+  const note = "removed local branch fix/159";
+  const warn = "worktree /w/159 stays: it is locked\nbranch fix/159 is still on origin: x";
+  const said = await rig({ fail: { cleanup: { ok: true, note, warn } } }).call({ issue: 159 });
+  assert.match(said, /^PUBLISHED: #159 is now at Waiting for the proof\./);
+  assert.ok(said.includes("- cleanup: done\n  removed local branch fix/159\n  WARNING: worktree /w/159 stays: it is locked\n  WARNING: branch fix/159 is still on origin: x"), said); // prettier-ignore
+  assert.equal(fileFlow().at, "waiting-proof");
+  assert.equal(fileFlow().blocked, undefined);
+  const [task] = store.readTasks();
+  assert.equal(task?.note, "Cleanup left: worktree /w/159 stays: it is locked; branch fix/159 is still on origin: x"); // prettier-ignore
+  writeFileSync(board, JSON.stringify([{ ...task, flow: { ...task?.flow, at: "publish" } }]));
+  assert.match(await rig().call({ issue: 159 }), /^PUBLISHED/);
+  assert.equal(store.readTasks()[0]?.note, "");
+});

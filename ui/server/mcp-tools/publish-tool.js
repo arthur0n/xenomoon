@@ -14,6 +14,7 @@ import { issueLabel } from "../../lib/issue-ref.js";
 import { resolveToolIssue } from "./issue-ctx.js";
 import { DISPLAY_NAMES, fromLegacyTitle } from "../features/tasks/flow-machine.js";
 import { findOpenFlow } from "../features/tasks/flow-task.js";
+import { LEFT_NOTE } from "../features/tasks/flow-task.landing.js";
 import { pauseRefusal, readPause } from "../features/tasks/pause.js";
 import { gatherPublishFacts, publishStop } from "../features/tasks/publish-check.js";
 import { ALREADY_DONE, chainFor, runChain } from "../features/tasks/publish-chain.js";
@@ -54,7 +55,7 @@ import { keepReview, moveTo, ownerStop, reviewOfRun } from "./publish-tool.stopp
  *   locate?: (issue: string, projectDir: string) => ReturnType<typeof locateIssueTrees> | import("../cli/issue-tree.js").RepoTree | import("../cli/issue-tree.js").NoTree,
  *   readWays?: typeof readWaysOfWorking,
  *   readHowFar?: typeof readIssueHowFar, parts?: Partial<Record<string, ChainPart>>,
- *   flow?: (op: { op: "flow", issue: string, to: string }) => OpResult,
+ *   flow?: (op: { op: "flow", issue: string, to: string, note?: string }) => OpResult,
  *   publishDeps?: import("../features/tasks/publish-check.js").PublishDeps,
  *   writeBlocked?: typeof writeBlocked, writeReview?: typeof writeReview, now?: () => string,
  *   progress?: (send: Send) => import("./publish-progress.js").Progress,
@@ -100,11 +101,20 @@ const ok = (text) => ({ content: [{ type: /** @type {const} */ ("text"), text }]
 /** @param {unknown} e */
 const why = (e) => (e instanceof Error ? e.message : String(e));
 
-/** One short line per step of the run. @param {ChainResult["steps"]} steps */
+/** Each line of `text` under its step, after `mark`. @param {string | undefined} text @param {string} [mark] */
+const under = (text, mark = "") => (text ? text.split("\n").map((l) => `\n  ${mark}${l}`).join("") : ""); // prettier-ignore
+/** One short line per step of the run, what a done step did more and its warnings after it.
+ * @param {ChainResult["steps"]} steps */
 const stepLines = (steps) =>
   steps.length
-    ? steps.map((s) => `- ${s.name}: ${s.outcome === "skipped" ? (s.note ?? ALREADY_DONE) : s.outcome}`) // prettier-ignore
+    ? steps.map((s) => `- ${s.name}: ${s.outcome === "skipped" ? (s.note ?? ALREADY_DONE) : s.outcome + under(s.note)}${under(s.warn, "WARNING: ")}`) // prettier-ignore
     : ["- no step ran"];
+/** The warnings of the run as the flow task's note, where the owner reads them (#320); undefined when
+ * there are none. @param {ChainResult["steps"]} steps */
+const leftNote = (steps) => {
+  const left = steps.flatMap((s) => (s.warn ? s.warn.split("\n").map((l) => (s.name === "cleanup" ? l : `${s.name}: ${l}`)) : [])); // prettier-ignore
+  return left.length ? `${LEFT_NOTE}${left.join("; ")}` : undefined;
+};
 
 /** Where Publish exits when the whole route ran: Waiting for the proof when How far is the
  * route's last point (`live` when the route has it, #201; else the landing point: "Went live",
@@ -325,7 +335,7 @@ export function settle(d, issue, head, res, exit, prior, note = "", repo) {
   const before = res.failed?.code === "paused" ? null : d.readHold(d.projectDir);
   if (before) return held(holdRefusal(before), steps);
   if (res.failed) return stopped(d, issue, head, res, res.failed, steps, prior);
-  const r = moveTo(d, issue, exit);
+  const r = moveTo(d, issue, exit, leftNote(res.steps));
   const after = r.error ? d.readHold(d.projectDir) : null;
   if (after) return held(holdRefusal(after), steps);
   if (r.error) {

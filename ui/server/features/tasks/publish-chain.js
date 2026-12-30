@@ -9,8 +9,9 @@ import { routeStop, stopAllows, stopRoute } from "../../../lib/stop-points.js";
  * @typedef {"push" | "pull-request" | "review" | "ci-wait" | "merge" | "pull-request-main"
  *   | "review-main" | "merge-main" | "deploy-check" | "cleanup"} PartName */
 /** @typedef {Record<string, unknown>} ChainCtx */
-/** A part that went through; `facts` are merged into the ctx the later parts get. */
-/** @typedef {{ ok: true, facts?: ChainCtx }} PartOk */
+/** A part that went through; `facts` are merged into the ctx the later parts get; `note`: what
+ * else it did, and `warn`: what it left that holds up nothing, both in lines, said in the answer (#320). */
+/** @typedef {{ ok: true, facts?: ChainCtx, note?: string, warn?: string }} PartOk */
 /** A step can repair it: the caller sends the issue to Fix; `facts` are merged into the ctx the
  * caller gets back (the review's findings, #164). */
 /** @typedef {{ repair: true, text: string, facts?: ChainCtx }} PartRepair */
@@ -24,7 +25,7 @@ import { routeStop, stopAllows, stopRoute } from "../../../lib/stop-points.js";
  * @typedef {{ name: string, done?: (ctx: ChainCtx) => Promise<boolean> | boolean,
  *   run: (ctx: ChainCtx) => Promise<PartResult> | PartResult }} ChainPart */
 /** @typedef {"done" | "skipped" | "failed"} StepOutcome */
-/** @typedef {{ name: string, outcome: StepOutcome, note?: string }} ChainStep */
+/** @typedef {{ name: string, outcome: StepOutcome, note?: string, warn?: string }} ChainStep */
 /** @typedef {{ part: string, kind: "repair" | "blocked" | "stopped", code: string | null, text: string }} ChainFailure */
 /** @typedef {{ ok: boolean, steps: ChainStep[], failed: ChainFailure | null, ctx: ChainCtx }} ChainResult */
 
@@ -107,7 +108,8 @@ export async function runChain(parts, start = {}) {
       steps.push({ name: part.name, outcome: "failed" });
       return { ok: false, steps, failed, ctx };
     }
-    steps.push({ name: part.name, outcome: "done" });
+    const { note, warn } = /** @type {PartOk} */ (out.result);
+    steps.push({ name: part.name, outcome: "done", ...(note ? { note } : {}), ...(warn ? { warn } : {}) }); // prettier-ignore
   }
   return { ok: true, steps, failed: null, ctx };
 }

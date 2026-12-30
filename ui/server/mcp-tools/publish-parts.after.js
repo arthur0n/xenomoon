@@ -13,6 +13,7 @@ import { ownerPushRefusal } from "../cli/issuekit-remote.js";
 import { clip, issueNum, parseJson, part, refusalText, refused } from "./publish-parts.io.js";
 import { lanes } from "./publish-parts.pr.js";
 import { deleteMergedBranch } from "./publish-parts.branch.js";
+import { leftoverFix } from "./publish-parts.after.left.js";
 
 /** @typedef {import("./publish-parts.io.js").Io} Io */
 /** @typedef {import("./publish-parts.io.js").RunOut} RunOut */
@@ -212,17 +213,25 @@ export async function cleanupLeft(x, ctx, why) {
 /** cleanup: the run's own merged branch deleted on origin (deleteMergedBranch), then `issuekit cleanup
  * --apply` in the main checkout (never the issue worktree), judged by cleanupLeft, not its exit code;
  * its done check is the same result check. When origin refuses the delete, the local side stays too.
+ * Leftovers proven to hold no unmerged work are removed, or stay with a warning (leftoverFix, #320);
+ * any other is blocked.
  * @param {Io} x @param {DeployDeps["ownerRefusal"]} [ownerRefusal] @returns {ChainPart} */
 export function cleanupPart(x, ownerRefusal) {
   return part(
     "cleanup",
     async (ctx) => {
-      const { gone, r } = await x.turn(ctx, "cleanup", ctx.mainDir, async () => {
+      const { r, left, fix } = await x.turn(ctx, "cleanup", ctx.mainDir, async () => {
         const gone = branchMustGo(ctx) ? await deleteMergedBranch(x, ctx, ownerRefusal) : { why: "" }; // prettier-ignore
-        return { gone, r: gone.refused ? null : await x.issuekit(["cleanup", "--apply"], ctx.mainDir) }; // prettier-ignore
+        const r = gone.refused ? null : await x.issuekit(["cleanup", "--apply"], ctx.mainDir);
+        const left = await cleanupLeft(x, ctx, gone.why && `: ${gone.why}`);
+        return { r, left, fix: left.length ? await leftoverFix(x, ctx, branchMustGo(ctx), gone) : null }; // prettier-ignore
       });
-      const left = await cleanupLeft(x, ctx, gone.why && `: ${gone.why}`);
       if (!left.length) return { ok: true };
+      if (fix) {
+        const failed = fix.left.length && r && r.code !== 0 ? [`issuekit cleanup failed: ${refusalText(r).split("\n")[0]}`] : []; // prettier-ignore
+        const warn = [...fix.left, ...failed].join("\n");
+        return { ok: true, ...(fix.done.length ? { note: fix.done.join("\n") } : {}), ...(warn ? { warn } : {}) }; // prettier-ignore
+      }
       const list = left.map((l) => `  • ${l}`).join("\n");
       return { blocked: "cleanup-left", text: clip(r ? `Left after issuekit cleanup --apply:\n${list}\n\n${r.stdout}${r.stderr}` : `Left, the local cleanup did not run:\n${list}`) }; // prettier-ignore
     },

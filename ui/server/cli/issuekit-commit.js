@@ -19,6 +19,7 @@ import { readGitFacts } from "../../lib/git-identity.facts.js";
 import { commitPlan } from "./issuekit-commit.split.js";
 import { commitRuleWhy } from "./commit-rule.js";
 import { howFarCommitRefusal } from "./issuekit-commit.howfar.js";
+import { hookRunnable } from "./install-main-guard.js";
 import { listLabels } from "./issuekit-labels.js";
 import { frameworkPluginDir } from "../core/project-domain.js";
 import { updateCommitted, updateToCommit } from "./issuekit-plumb.branch-update.upstream.js";
@@ -279,6 +280,23 @@ const noteFolder = (cwd) => {
 };
 
 /**
+ * Does git run a pre-commit hook of the project's own in `cwd`? Then the change is ONE commit: such
+ * a hook judges the change as a whole (docs with their code), and a commit of one kind can never
+ * satisfy it. `rev-parse --git-path` is git's own lookup (core.hooksPath, a linked worktree's
+ * common dir); a relative answer is read from the top level, where git runs hooks; a file git
+ * cannot execute is no hook. husky 9 puts a wrapper for every hook in `<dir>/_`, which runs
+ * `<dir>/pre-commit` when there is one: only that file counts.
+ * @param {string} cwd @returns {boolean}
+ */
+function hasPreCommitHook(cwd) {
+  const top = git(["rev-parse", "--show-toplevel"], cwd);
+  const hook = path.resolve(top, git(["rev-parse", "--git-path", "hooks/pre-commit"], top));
+  if (!hookRunnable(hook)) return false;
+  const dir = path.dirname(hook);
+  return path.basename(dir) !== "_" || existsSync(path.join(dir, "..", "pre-commit"));
+}
+
+/**
  * Stage `paths` as they are in `tree` (a tree id), or as in HEAD when `tree` is empty (unstaging
  * them). `git reset [<tree-ish>] --pathspec-from-file` touches only the index, so a change left
  * unstaged in the working tree stays unstaged; a path absent from the tree leaves the index (a
@@ -413,7 +431,8 @@ function stagedChange(cwd, num) {
 
 /**
  * `issuekit commit <#N> -m "<message>"` — commit the staged fix for an issue, split into up to
- * three commits (code, tests, docs/chore; #138), then reconcile its deploy-gate labels once. Never
+ * three commits (code, tests, docs/chore; #138; one in a repo with its own pre-commit hook,
+ * hasPreCommitHook), then reconcile its deploy-gate labels once. Never
  * pushes: in a project session the main session publishes with the publish tool (mcp__ui__publish);
  * in a plain terminal session `senior-analyst` + `push-method` pushes (gated by the branch model and
  * policy.push).
@@ -466,7 +485,8 @@ export function cmdCommit(num, flags, deps = {}) {
   // Labels only after every commit landed: labels claiming a fix is committed when it is not are
   // worse than no labels.
   // The update's commit carries the mark that says which commits are the base repo's (#236).
-  const steps = update ? [{ kind: /** @type {const} */ ("code"), paths: files, message: withBaseMark(full, update.base) }] : commitPlan(files, full, key, form); // prettier-ignore
+  const whole = update ? withBaseMark(full, update.base) : hasPreCommitHook(cwd) ? full : "";
+  const steps = whole ? [{ kind: /** @type {const} */ ("all"), paths: files, message: whole }] : commitPlan(files, full, key, form); // prettier-ignore
   // The repo's turn (#271): another commit or publish in this repo, from any of its worktrees,
   // goes first; after COMMIT_WAIT_MS this one is refused naming it.
   withTurnSync(

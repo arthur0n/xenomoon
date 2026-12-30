@@ -14,6 +14,24 @@ const BEFORE_LANDING = new Set([
   "ready-not-published",
 ]);
 
+/** Opens the line of a flow task's note that says what a merged change left behind (#320). */
+export const LEFT_NOTE = "Cleanup left: ";
+
+/** The note a move leaves on its task, undefined when it does not change. A move out of Publish
+ * writes the leftovers line anew: the publish tool's own (`said`), else what the Publish check let
+ * pass (`dropped`), else none; the words of others in the note stay.
+ * @param {string | undefined} from the step left @param {string | undefined} was @param {string | undefined} said the move's own note
+ * @param {string | undefined} dropped @returns {string | undefined} */
+export function moveNote(from, was = "", said, dropped) {
+  if (from !== "publish") return said?.slice(0, 500);
+  const tools = said?.startsWith(LEFT_NOTE);
+  const words = tools ? undefined : said;
+  const others = was.split("\n").filter((l) => !l.startsWith(LEFT_NOTE)).join("\n"); // prettier-ignore
+  const left = tools ? said : dropped && LEFT_NOTE + dropped;
+  const note = [words ?? others, left].flatMap((t) => (t ? [t.slice(0, 500)] : [])).join("\n");
+  return said === undefined && note === was ? undefined : note;
+}
+
 /**
  * The result of a move with its `landing` (and `outside`, the commit of an outside landing): set to
  * what the check saw, else both dropped when the move goes back before Proof, else unchanged.

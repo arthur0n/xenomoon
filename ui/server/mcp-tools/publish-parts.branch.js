@@ -11,7 +11,7 @@ import { lanes } from "./publish-parts.pr.js";
 /** @typedef {import("./publish-parts.io.js").Io} Io */
 /** @typedef {import("./publish-parts.io.js").PublishCtx} PublishCtx */
 /** Names of a level in any project, besides its configured ones. */
-const LEVELS = ["main", "master", "develop", "trunk"];
+export const LEVELS = ["main", "master", "develop", "trunk"];
 
 /** `why`: why the branch stays on origin, "" when it is gone.
  * `refused`: the delete was sent and origin did not take it. @typedef {{ why: string, refused?: boolean }} BranchDelete */

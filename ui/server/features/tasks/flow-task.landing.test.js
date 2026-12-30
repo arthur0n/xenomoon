@@ -69,6 +69,18 @@ const facts = (over) => ({
   ...over,
 });
 
+test("publish → waiting-proof keeps in the task's note what the check let pass (#320), after the move's own note", () => {
+  const publishCheck = () => /** @type {const} */ ({ ready: true, dropped: "local branch fix/84" });
+  const note = (/** @type {string} */ to, was = "", /** @type {string | undefined} */ said = undefined) =>
+    setFlow(at(to === "waiting-proof" ? "publish" : "build").map((t) => ({ ...t, note: was })), { issue: 84, to, note: said }, NOW, { publishCheck }).list[0]?.note; // prettier-ignore
+  const left = "Cleanup left: local branch fix/84";
+  assert.equal(note("waiting-proof"), left);
+  assert.equal(note("waiting-proof", undefined, "my words"), `my words\n${left}`);
+  assert.equal(note("waiting-proof", "my words"), `my words\n${left}`);
+  assert.equal(note("waiting-proof", undefined, "Cleanup left: x"), "Cleanup left: x");
+  assert.equal(note("review", "kept"), "kept");
+});
+
 test("publishVerdict: merged PR or a main commit under push-to-main → landing merged; else none", () => {
   const merged = { ...OPEN, merged: true, mergeCommit: "m".repeat(40) };
   assert.deepEqual(publishVerdict(facts({ pr: merged })), { ready: true, landing: "merged" });

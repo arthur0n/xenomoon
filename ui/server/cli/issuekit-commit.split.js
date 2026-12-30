@@ -8,7 +8,7 @@ import { citesIssue, renderIssueRef } from "../../lib/github-context.js";
 /** @typedef {import("../../lib/github-context.js").IssueRefForm} IssueRefForm */
 
 /** A staged path's kind, in commit order. @typedef {"code" | "tests" | "docs"} Kind */
-/** One commit of the split. @typedef {{ kind: Kind, paths: string[], message: string }} Step */
+/** One commit of the split; `all`: the whole change, not split. @typedef {{ kind: Kind | "all", paths: string[], message: string }} Step */
 
 /** The commit order. @type {readonly Kind[]} */
 export const KINDS = ["code", "tests", "docs"];

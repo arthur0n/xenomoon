@@ -28,9 +28,10 @@ export function reviewOfRun(res) {
   return review && (child || pr.pr) ? { ...review, ...(child ? { repo: child } : {}), ...pr } : review; // prettier-ignore
 }
 
-/** One board move, broadcast. @param {Deps} d @param {string} issue @param {string} to */
-export function moveTo(d, issue, to) {
-  const r = d.flow({ op: "flow", issue, to });
+/** One board move, broadcast. @param {Deps} d @param {string} issue @param {string} to
+ * @param {string} [note] kept as the flow task's note */
+export function moveTo(d, issue, to, note) {
+  const r = d.flow({ op: "flow", issue, to, ...(note ? { note } : {}) });
   d.send({ type: "tasks", tasks: r.list });
   return r;
 }

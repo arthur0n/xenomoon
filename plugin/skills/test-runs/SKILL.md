@@ -84,7 +84,8 @@ An environment variable such as `VITEST_MAX_WORKERS` overrides the config: do no
 - Exit code 75 with `full-gate: stopped while waiting, the gate did not run`:
   it was stopped while waiting. Start it again; no place is lost.
 - Any other exit code is the gate's own.
-- In CI, or on a machine without `sem`, `full-gate` runs the gate directly and says so:
+- In CI (`CI` set, and not `false` or `0`), or without GNU parallel's `sem`,
+  `full-gate` runs the gate directly and says so:
   `full-gate: <reason>, the gate runs directly without the queue`.
 - The framework's own `npm run validate` already goes through the queue.
 - A single test file, or `npm test` alone, does not use the queue.

@@ -11,6 +11,7 @@ import { runChain } from "../features/tasks/publish-chain.js";
 import { defaultRun, io } from "./publish-parts.io.js";
 import { deleteMergedBranch } from "./publish-parts.branch.js";
 import { BRANCH, HEAD, ctxOf, fail, ok, parts } from "./publish-parts.fixture.js";
+import { readOwnState, updateOwnState } from "../../lib/own-folder-changes.js";
 
 /** @typedef {import("./publish-parts.io.js").PublishCtx} PublishCtx */
 /** @typedef {import("./publish-parts.io.js").RunOut} RunOut */
@@ -85,6 +86,37 @@ async function cleanup(ctx, { view = {}, head = [], base = [], before, realOwner
 /** @param {string} repo */
 const onOrigin = (repo) =>
   git(repo, ["ls-remote", "--heads", join(repo, "..", "remote.git")]).split("\n").map((l) => l.split("refs/heads/")[1] ?? "").sort(); // prettier-ignore
+
+test("after the confirmed merge the cleanup marks the own folder changes the issue took landed, and no other issue's", async () => {
+  const { repo, ctx } = merged();
+  updateOwnState(repo, (s) => {
+    s.changes.push({ file: "README.md", why: "order", at: "t", issue: "12", copy: "c1" });
+    s.changes.push({ file: "CLAUDE.md", why: "order", at: "t", issue: "13", copy: "c2" });
+  });
+  await cleanup(ctx);
+  const marks = readOwnState(repo).changes.map((c) => [c.issue, c.landed === true]);
+  assert.deepEqual(marks, [["12", true], ["13", false]]); // prettier-ignore
+});
+
+test("a merge GitHub does not show done (queued, the pull request still open) marks nothing", async () => {
+  const { repo, ctx } = merged();
+  updateOwnState(repo, (s) => {
+    s.changes.push({ file: "README.md", why: "order", at: "t", issue: "12", copy: "c1" });
+  });
+  await cleanup(ctx, { view: { state: "OPEN" } });
+  assert.equal(readOwnState(repo).changes[0]?.landed, undefined);
+});
+
+test("issue x#12 landing marks its own changes, never those of y#12", async () => {
+  const { repo, ctx } = merged("fix/x-12-mine");
+  updateOwnState(repo, (s) => {
+    s.changes.push({ file: "README.md", why: "order", at: "t", issue: "x#12", copy: "c1" });
+    s.changes.push({ file: "CLAUDE.md", why: "order", at: "t", issue: "y#12", copy: "c2" });
+  });
+  await cleanup({ ...ctx, issue: "x#12", child: "x" });
+  const marks = readOwnState(repo).changes.map((c) => [c.issue, c.landed === true]);
+  assert.deepEqual(marks, [["x#12", true], ["y#12", false]]); // prettier-ignore
+});
 
 test("the run's own merged branch is deleted on origin with a lease on the merged commit, and no other branch", async () => {
   const { repo, sha, ctx } = merged();

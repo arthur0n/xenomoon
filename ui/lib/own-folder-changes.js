@@ -10,6 +10,7 @@ import { mkdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { withFileLock } from "./file-lock.js";
 import { writeAtomic } from "./install-config.js";
+import { sameIssue } from "./issue-ref.js";
 import { CLIENT_LIBRARY_DIR } from "./library-paths.js";
 import { linkedWorktreeRoots, within } from "./linked-worktrees.js";
 import { projectOwnFolderChangesFile, realAsFarAsExists } from "./project-paths.js";
@@ -19,8 +20,9 @@ import { loadWorkspace } from "./workspace.js";
  * @typedef {"install" | "setup" | "order"} ChangeWhy */
 /** One listed change: the file (relative to its repo, `/`-separated), its repo (a workspace child's
  * name; none for a one-repo project), why, when; the issue that took it and the copy it took (a
- * commit kept in the repo's git, never pushed); landed once that issue landed with it.
- * @typedef {{ file: string, repo?: string, why: ChangeWhy, at: string, issue?: string, copy?: string, landed?: boolean }} OwnChange */
+ * commit kept in the repo's git, never pushed) and when it took it; landed once that issue landed
+ * with it.
+ * @typedef {{ file: string, repo?: string, why: ChangeWhy, at: string, issue?: string, copy?: string, takenAt?: string, landed?: boolean }} OwnChange */
 /** Files the owner's order opened for one chat until its turn ends: real absolute paths, and the
  * typed message (its time) that opened them. @typedef {{ session: string, files: string[], message: string, at: string }} OpenGrant */
 /** The setup chat: its SDK session id (null until the SDK names it). @typedef {{ session: string | null, at: string }} SetupChat */
@@ -350,6 +352,19 @@ export function listInstallFiles(projectDir, files) {
 export const untaken = (s, repo) =>
   s.changes.filter((c) => !c.issue && (c.repo ?? "") === (repo ?? ""));
 
+/** Mark the changes `issue` took in `repo` landed: its merge into the main branch is confirmed
+ * (Publish's cleanup). The issue is matched as the board matches keys (sameIssue): two different
+ * repo keys never match. False when that could not be saved. @param {string} projectDir
+ * @param {string | undefined} repo @param {string} issue @returns {boolean} */
+export function markLanded(projectDir, repo, issue) {
+  const mine = (/** @type {OwnChange} */ c) =>
+    !!c.issue && !c.landed && (c.repo ?? "") === (repo ?? "") && sameIssue(c.issue, issue);
+  if (!readOwnState(projectDir).changes.some(mine)) return true;
+  return updateOwnState(projectDir, (s) => {
+    for (const c of s.changes.filter(mine)) c.landed = true;
+  });
+}
+
 /** Give the changes an issue took back to the list: it ended without landing.
  * False when that could not be saved. @param {string} projectDir @param {string} issue
  * @returns {boolean} */
@@ -358,7 +373,7 @@ export function giveBack(projectDir, issue) {
   return updateOwnState(projectDir, (s) => {
     s.changes = s.changes.map((c) => {
       if (c.issue !== issue || c.landed) return c;
-      const { issue: _i, copy: _c, ...rest } = c;
+      const { issue: _i, copy: _c, takenAt: _t, ...rest } = c;
       return rest;
     });
   });

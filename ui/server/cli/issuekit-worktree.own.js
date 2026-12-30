@@ -108,14 +108,16 @@ function pickIdentity(main) {
 }
 
 /** Mark the listed changes of `repo` the copy holds (a path of `paths` is the file, or below the
- * listed folder) taken by `issue` with its copy; the others stay for a later issue.
+ * listed folder) taken by `issue` with its copy and when (`takenAt`: the cleanup judges the newest
+ * copy by it); the others stay for a later issue.
  * @param {string} projectDir @param {string | undefined} repo @param {string} issue
  * @param {string} copy @param {string[]} paths @returns {boolean} false: not saved */
-function markTaken(projectDir, repo, issue, copy, paths) {
+export function markTaken(projectDir, repo, issue, copy, paths) {
+  const takenAt = new Date().toISOString();
   return updateOwnState(projectDir, (s) => {
     for (const c of untaken(s, repo)) {
       const f = c.file.replace(/\/+$/, "");
-      if (paths.some((p) => p === f || p.startsWith(`${f}/`))) Object.assign(c, { issue, copy });
+      if (paths.some((p) => p === f || p.startsWith(`${f}/`))) Object.assign(c, { issue, copy, takenAt }); // prettier-ignore
     }
   });
 }

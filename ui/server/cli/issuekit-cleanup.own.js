@@ -1,7 +1,8 @@
 // issuekit cleanup, the repo's own folder after an issue landed with its changes (#334, slice 4).
 // In a project built in worktrees whose own folder has listed changes (ui/lib/own-folder-changes.js),
-// every dirty path must be a listed change, taken by an issue that landed, and still equal to the
-// copy that issue took; else the folder stays, each path named. With --apply each file MOVES into
+// every dirty path must be a listed change whose taking issues all landed (Publish marks it after
+// the confirmed merge), and still equal to the copy the newest of them took, or to the main
+// branch's tip (level already); else the folder stays, each path named. With --apply each file MOVES into
 // <git-common-dir>/xenomoon-cleanup/<stamp>/ (never deleted) and the moved file is proven equal to
 // the copy again: one changed before the move is put back. A tracked file is then written back from
 // HEAD only where no file is (an edit made after the move is never overwritten: the update stops),
@@ -39,33 +40,49 @@ function entryAt(dir, rev, p) {
   return `${mode} ${sha}`;
 }
 
-/** The listed change a dirty path belongs to: its file, or a folder above it, in this repo; one an
- * issue took first. @param {OwnChange[]} changes @param {string} p */
-function changeOf(changes, p) {
-  const mine = changes.filter(
-    (c) => p === c.file || p.startsWith(`${c.file.replace(/\/+$/, "")}/`),
-  );
-  return mine.find((c) => c.issue && c.copy) ?? mine[0];
+/** The listed changes a dirty path belongs to: its file, or a folder above it, in this repo, in
+ * the order they were listed. @param {OwnChange[]} changes
+ * @param {string} p */
+function changesOf(changes, p) {
+  return changes.filter((c) => p === c.file || p.startsWith(`${c.file.replace(/\/+$/, "")}/`));
 }
 
-/** Why `p` keeps the folder where it is, or "" when it may move.
- * @param {Spot} s @param {Entry} e @param {OwnChange | undefined} c @param {MainParts} m */
-function whyKept(s, e, c, m) {
-  if (e.odd) return "cannot be compared";
-  if (!c) return "not listed";
-  if (!c.issue || !c.copy) return "no issue took it yet";
-  const want = entryAt(s.dir, c.copy, e.path);
-  if (want === null) return "cannot be compared";
-  if (!landedAt(s, c, e.path, want)) return `issue ${c.issue} has not landed`;
-  if (m.treeEntry(s.dir, s.dir, e.path) !== want)
-    return `changed since issue ${c.issue} took it; the next issue takes it`;
+/** How a dirty path is judged: why it keeps the folder where it is, or the entry the file must
+ * still have when it moves (the newest landed copy, or the main branch's tip: level already) and
+ * the issues whose entries leave the list with it.
+ * @typedef {{ why: string } | { want: string, issues: string[] }} Judged */
+
+/** Judge `e`: every issue that took it landed (an issue not landed yet keeps the file), and the file
+ * equals the newest landed copy or the main branch's tip; else it stays, named.
+ * @param {Spot} s @param {Entry} e @param {OwnChange[]} mine @param {MainParts} m @returns {Judged} */
+function judge(s, e, mine, m) {
+  if (e.odd) return { why: "cannot be compared" };
+  if (!mine.length) return { why: "not listed" };
+  // Oldest taking first, by when it was taken; entries written before `takenAt` keep list order.
+  const taken = mine
+    .filter((c) => c.issue && c.copy)
+    .sort((a, b) => (a.takenAt ?? "").localeCompare(b.takenAt ?? ""));
+  if (!taken.length) return { why: "no issue took it yet" };
+  /** @type {string[]} */ const wants = [];
+  for (const c of taken) {
+    const want = entryAt(s.dir, String(c.copy), e.path);
+    if (want === null) return { why: "cannot be compared" };
+    if (!landedAt(s, c, e.path, want)) return { why: `issue ${c.issue} has not landed` };
+    wants.push(want);
+  }
+  const newest = wants[wants.length - 1];
+  const now = m.treeEntry(s.dir, s.dir, e.path);
+  const want = now === newest ? newest : now !== null && now === entryAt(s.dir, s.P, e.path) ? now : null; // prettier-ignore
+  if (want === null)
+    return { why: `changed since issue ${taken[taken.length - 1]?.issue} took it; the next issue takes it` }; // prettier-ignore
   const staged = indexEntry(s.dir, e.path);
-  if (staged !== want && staged !== entryAt(s.dir, "HEAD", e.path)) return "staged content differs";
-  return "";
+  if (staged !== want && staged !== entryAt(s.dir, "HEAD", e.path)) return { why: "staged content differs" }; // prettier-ignore
+  return { want, issues: taken.map((c) => String(c.issue)) };
 }
 
-/** Whether `p` landed as the copy holds it: the main branch's tip has the copy's content, whatever
- * the merge kind (a squash merge makes a new commit); the copy being an ancestor is a shortcut.
+/** Whether the issue that took `c` landed: Publish marked it after the confirmed merge (a squash
+ * merge with the issue's own edits leaves no other trace); the copy being an ancestor of the main
+ * branch's tip, or the tip holding the copy's content, are shortcuts.
  * @param {Spot} s @param {OwnChange} c @param {string} p @param {string} want the copy's entry */
 function landedAt(s, c, p, want) {
   if (c.landed === true) return true;
@@ -94,15 +111,21 @@ export function ownFolderState(s, apply, entries, status, m, seams = {}) {
   const changes = readOwnState(projectDir).changes.filter((c) => (c.repo ?? "") === (repo ?? ""));
   if (!changes.length) return null;
   const paths = [...new Set(entries.map((e) => e.path))];
-  const bad = entries
-    .map((e) => ({ p: e.path, why: whyKept(s, e, changeOf(changes, e.path), m) }))
-    .filter((b) => b.why);
+  const judged = entries.map((e) => ({ p: e.path, j: judge(s, e, changesOf(changes, e.path), m) }));
+  const bad = judged.flatMap(({ p, j }) => ("why" in j ? [{ p, why: j.why }] : []));
   if (bad.length)
     return `kept: ${bad.length} path(s) of the repo's own folder: ${bad.slice(0, 6).map((b) => `${b.p} (${b.why})`).join(", ")}`; // prettier-ignore
   if (!apply)
     return `dirty: ${paths.length} path(s), each the copy a landed issue took  (--apply moves them into a backup, then fast-forwards)`; // prettier-ignore
   if (m.readStatus(s.dir) !== status) return "kept: the checkout changed since the proof; nothing touched"; // prettier-ignore
-  const done = moveAndUpdate(s, entries, changes, m, seams);
+  /** @type {Map<string, string>} */ const wants = new Map();
+  /** @type {Set<string>} */ const issues = new Set();
+  for (const { p, j } of judged) {
+    if (!("want" in j)) continue;
+    wants.set(p, j.want);
+    for (const i of j.issues) issues.add(i);
+  }
+  const done = moveAndUpdate(s, entries, { wants, issues: [...issues] }, m, seams);
   if (/; fast-forwarded:/.test(done.line) && !forgetLanded(projectDir, repo, done.issues))
     return `${done.line}; the list of changes could not be saved (another process holds it): the landed entries stay listed until the next cleanup`; // prettier-ignore
   return done.line;
@@ -127,13 +150,13 @@ const exists = (p) => {
 };
 
 /** Move, prove, write back, fast-forward. @param {Spot} s @param {Entry[]} entries
- * @param {OwnChange[]} changes @param {MainParts} m @param {Seams} seams
+ * @param {{ wants: Map<string, string>, issues: string[] }} judged each path's entry it must still
+ *   have, and the issues whose entries leave the list @param {MainParts} m @param {Seams} seams
  * @returns {{ line: string, issues: string[] }} */
-function moveAndUpdate(s, entries, changes, m, seams) {
+function moveAndUpdate(s, entries, { wants, issues }, m, seams) {
   const at = backupRoot(s.dir);
   if (!at) return { line: "kept: the git dir cannot be read; nothing touched", issues: [] };
   const paths = [...new Set(entries.map((e) => e.path))];
-  const issues = [...new Set(paths.map((p) => changeOf(changes, p)?.issue ?? ""))].filter(Boolean);
   /** @type {string[]} */ const moved = [];
   for (const p of paths) {
     if (!exists(path.join(s.dir, p))) continue; // a deletion the copy holds: nothing to move
@@ -143,8 +166,8 @@ function moveAndUpdate(s, entries, changes, m, seams) {
   }
   seams.afterMove?.(at);
   const kept = `backup: ${at}`;
-  // An edit made before the move is in the moved file: it no longer equals the copy, so it goes back.
-  const changed = moved.filter((p) => m.treeEntry(s.dir, at, p) !== entryAt(s.dir, changeOf(changes, p)?.copy ?? "", p)); // prettier-ignore
+  // An edit made before the move is in the moved file: it no longer equals what was judged, so it goes back.
+  const changed = moved.filter((p) => m.treeEntry(s.dir, at, p) !== wants.get(p)); // prettier-ignore
   if (changed.length) return { line: `stopped: ${putBack(s.dir, at, moved)} changed during the update; the files are back in place; ${kept}`, issues: [] }; // prettier-ignore
   const tracked = [...new Set(entries.filter((e) => e.tracked).map((e) => e.path))];
   if (

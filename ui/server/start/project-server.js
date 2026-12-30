@@ -17,7 +17,6 @@ import {
   DOMAIN_PLUGIN_DIR,
   ENGINE_LABEL,
   FRAMEWORK_DIR,
-  TRANSCRIPT_DIR,
 } from "../core/config.js";
 import { tryEnsureIgnores, ensureLogDir } from "../core/project-side.js";
 import { applyProjectGithubIdentity } from "../core/gh-token.js";
@@ -40,9 +39,8 @@ import {
 } from "../features/transcripts/session-names.js";
 import { projectSessionNamesFile } from "../../lib/project-paths.js";
 import { writeTranscript } from "../features/transcripts/transcript-write.js";
-import { chatKnown } from "../core/chat-known.js";
 import { readTasks, readTasksChecked, reapHandoffs } from "../features/tasks/tasks-store.js";
-import { dropChat, forgetUnknownSessions } from "../features/tasks/tasks-store.chats.js";
+import { dropChat, forgetGoneChats } from "../features/tasks/tasks-store.chats.js";
 import { restoreOtherAtStart } from "../core/restore-other.js";
 import { readBuildOutside } from "../../lib/project-settings.js";
 import { startCompactHint } from "../core/compact-hint.js";
@@ -293,7 +291,6 @@ const orchestratorModel = makeOrchestratorModelRoutes({ projectDir: PROJECT_DIR 
 // named while the project is paused.
 const sessionNames = makeSessionNames({
   file: projectSessionNamesFile(PROJECT_DIR),
-  dir: TRANSCRIPT_DIR,
   name: claudeNamer(PROJECT_DIR),
   broadcast: broadcastBoard,
   paused: () => !!readPause(PROJECT_DIR),
@@ -308,7 +305,7 @@ resumeWeeklyCards();
 const GET_ROUTES = {
   "/api/orchestrator-model": orchestratorModel.get,
   "/api/state": projectState,
-  "/api/sessions": () => recentSessions(TRANSCRIPT_DIR, sessionNames.view),
+  "/api/sessions": () => recentSessions(undefined, sessionNames.view),
   "/api/tasks": readTasks,
   "/api/usage": computeUsage,
   "/api/skills": skillsConfig,
@@ -508,7 +505,8 @@ function onListening() {
   // #288: no session lives across a restart, so every wait answered by Other with no card gets it back.
   restoreOtherAtStart();
   // #327: a task or goal of a chat that is not on disk loses that mark, so every session sees it.
-  forgetUnknownSessions((id) => chatKnown(id));
+  // #339: no chat folder found, or one unreadable: no mark is removed.
+  forgetGoneChats();
   // Prune git records of crashed Kimi worktrees (surviving dirs are kept — they may hold
   // an unreviewed diff); report how many are still parked for review.
   const kimiLeft = sweepKimiWorktrees();

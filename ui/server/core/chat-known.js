@@ -1,12 +1,14 @@
 // Is a chat known (#327)? A chat is named by its SDK session id; it is known while its transcript
-// is on disk. A deleted chat, or a name from before #327 (a session key), is not.
+// is on disk, in any of the project's chat folders (#339). A deleted chat, or a name from before
+// #327 (a session key), is not.
 import { existsSync } from "node:fs";
 import path from "node:path";
-import { TRANSCRIPT_DIR } from "./config.js";
+import { chatFolders, folderList } from "./chat-folder.js";
 
-/** Is `id` a chat with a transcript in `dir`? A name with a path part is never one.
- * @param {string | null | undefined} id @param {string} [dir] @returns {boolean} */
-export function chatKnown(id, dir = TRANSCRIPT_DIR) {
+/** Is `id` a chat with a transcript in `dirs` (one folder or a list)? A name with a path part is
+ * never one. @param {string | null | undefined} id @param {string | string[]} [dirs]
+ * @returns {boolean} */
+export function chatKnown(id, dirs = chatFolders()) {
   if (!id || !/^[\w-]+$/.test(id)) return false;
-  return existsSync(path.join(dir, `${id}.jsonl`));
+  return folderList(dirs).some((dir) => existsSync(path.join(dir, `${id}.jsonl`)));
 }

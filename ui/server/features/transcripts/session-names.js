@@ -7,9 +7,10 @@
 // project is paused; a call stops after DEADLINE_MS and frees its place; a failure keeps the old
 // name. Each attempt's end is announced to every open page (`session_names`). Deleting a session
 // drops its name in the same action. project-server.js wires it: the routes, the list's view, the idle run.
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { parseJSON } from "../../../lib/json.js";
+import { chatFolders, chatIds } from "../../core/chat-folder.js";
 import { chatItem, historyItems } from "../../../lib/chat-items.js";
 import { TEXT_WAIT_SENTENCE } from "../../core/turn-end.text-wait.js";
 import { runFreshAgent } from "../../integrations/fresh-agent/run.js";
@@ -148,15 +149,26 @@ async function callWithDeadline({ name, text, deadlineMs, later, cancel }) {
   return got;
 }
 
+/** The names of chats still on disk in `dirs`. When no folder is there or one cannot be read
+ * (#339), every name is kept: a chat is never taken as deleted on a read that did not work.
+ * @param {SavedNames} all @param {string | string[]} dirs @returns {SavedNames} */
+function knownNames(all, dirs) {
+  const ids = chatIds(dirs);
+  if (!ids) return all;
+  return Object.fromEntries(Object.entries(all).filter(([k]) => ids.has(k)));
+}
+
 /**
- * The session namer of one project. `file`: the names file; `dir`: the transcript folder.
+ * The session namer of one project. `file`: the names file; `dir`: the chat folder or folders,
+ * the project's chat folders (chat-folder.js, asked each time) when not given (#339).
  * `paused`: the project is paused now; then nothing is queued and no queued call starts.
- * @param {{ file: string, dir: string, name: Namer, broadcast: (msg: { type: "session_names" }) => void,
+ * @param {{ file: string, dir?: string | string[], name: Namer, broadcast: (msg: { type: "session_names" }) => void,
  *   paused?: () => boolean, deadlineMs?: number, later?: (fn: () => void, ms: number) => unknown,
  *   cancel?: (h: unknown) => void }} deps
  */
 export function makeSessionNames(deps) {
-  const { file, dir, name, broadcast, deadlineMs = DEADLINE_MS } = deps;
+  const { file, name, broadcast, deadlineMs = DEADLINE_MS } = deps;
+  const dirs = () => deps.dir ?? chatFolders();
   const paused = deps.paused ?? (() => false);
   const later = deps.later ?? setTimeout;
   const cancel = deps.cancel ?? clearTimer;
@@ -169,13 +181,8 @@ export function makeSessionNames(deps) {
 
   /** Write the names, without the entries of deleted sessions. @param {SavedNames} all */
   const write = (all) => {
-    /** @type {SavedNames} */
-    const kept = {};
-    for (const [k, v] of Object.entries(all)) {
-      if (existsSync(path.join(dir, `${k}.jsonl`))) kept[k] = v;
-    }
     mkdirSync(path.dirname(file), { recursive: true });
-    writeFileSync(file, `${JSON.stringify(kept, null, 2)}\n`);
+    writeFileSync(file, `${JSON.stringify(knownNames(all, dirs()), null, 2)}\n`);
   };
 
   /** Record one attempt for `row`: a new name covers its messages; none keeps the old name.
@@ -197,7 +204,7 @@ export function makeSessionNames(deps) {
    * time is used only when no message has a time. @param {{ id: string, at: number }} row */
   const run = async (row) => {
     try {
-      const entries = sessionEntries(row.id, dir);
+      const entries = sessionEntries(row.id, dirs());
       const at = scanEntries(entries).at ?? row.at;
       const text = namingText(entries);
       const got = text ? cleanName(await call(text)) : "";
@@ -228,7 +235,7 @@ export function makeSessionNames(deps) {
     if (paused()) return 0;
     const saved = readNames(file);
     let added = 0;
-    for (const row of sessionRows(dir)) {
+    for (const row of sessionRows(dirs())) {
       const known = saved[row.id];
       if (known && Math.max(known.at, known.tried) >= row.at) continue;
       if (running.has(row.id) || queue.some((q) => q.id === row.id)) continue;
@@ -257,7 +264,7 @@ export function makeSessionNames(deps) {
    * false when the id is invalid or the transcript does not exist.
    * @param {string} id @returns {boolean} */
   const deleteWithName = (id) => {
-    const deleted = deleteSession(id, dir);
+    const deleted = deleteSession(id, dirs());
     try {
       const all = readNames(file);
       if (Object.hasOwn(all, id)) {

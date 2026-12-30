@@ -1,10 +1,10 @@
 // recentSessions: a row's time is its newest chat message, not the file time (#311).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, utimesSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { testTempDir } from "../../../lib/test-temp-dir.js";
-import { recentSessions } from "./transcripts.js";
+import { deleteSession, recentSessions, sessionEntries } from "./transcripts.js";
 
 /** @param {number} day @param {number} [hour] local time on that day of January 2026 */
 const at = (day, hour = 9) => new Date(2026, 0, day, hour, 0);
@@ -128,6 +128,51 @@ test("untitled sessions take no place in the 15", () => {
   const rows = recentSessions(dir);
   assert.equal(rows.length, 15);
   assert.ok(rows.every((r) => r.id.startsWith("chat-")));
+});
+
+/** Two chat folders in a temp root: the custom one and the ordinary one (#339). */
+function twoFolders() {
+  const root = testTempDir("recent-two-");
+  const custom = path.join(root, "my-name");
+  const plain = path.join(root, "-alpha-app");
+  mkdirSync(custom);
+  mkdirSync(plain);
+  return { custom, plain };
+}
+
+test("both chat folders: the list holds the chats of both, newest first (#339)", () => {
+  const { custom, plain } = twoFolders();
+  session(plain, "old", [msg("user", "old", at(2))], at(3));
+  session(custom, "new", [msg("user", "new", at(4))], at(5));
+  assert.deepEqual(
+    recentSessions([custom, plain]).map((r) => r.id),
+    ["new", "old"],
+  );
+});
+
+test("delete removes the chat from the folder it is in; history reads it there (#339)", () => {
+  const { custom, plain } = twoFolders();
+  session(plain, "old", [msg("user", "old", at(2))], at(3));
+  assert.equal(sessionEntries("old", [custom, plain]).length, 2);
+  assert.equal(deleteSession("old", [custom, plain]), true);
+  assert.equal(existsSync(path.join(plain, "old.jsonl")), false);
+  assert.equal(deleteSession("old", [custom, plain]), false);
+});
+
+test("an unreadable chat folder lists as empty; the other still lists (#339)", () => {
+  const { custom, plain } = twoFolders();
+  session(plain, "old", [msg("user", "old", at(2))], at(3));
+  session(custom, "new", [msg("user", "new", at(4))], at(5));
+  chmodSync(custom, 0o000);
+  try {
+    assert.deepEqual(
+      recentSessions([custom, plain]).map((r) => r.id),
+      ["old"],
+    );
+    assert.deepEqual(recentSessions(custom), []);
+  } finally {
+    chmodSync(custom, 0o755);
+  }
 });
 
 test("an unreadable session file is skipped, the rest are listed", () => {

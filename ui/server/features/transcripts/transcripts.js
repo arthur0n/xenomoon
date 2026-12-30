@@ -5,7 +5,7 @@ import { readFileSync, readdirSync, existsSync, statSync, rmSync } from "node:fs
 import path from "node:path";
 import { parseJSON } from "../../../lib/json.js";
 import { chatItem, historyItems, isChatMessage } from "../../../lib/chat-items.js";
-import { TRANSCRIPT_DIR } from "../../core/config.js";
+import { chatFolders, folderList } from "../../core/chat-folder.js";
 
 /** The text the Claude CLI writes as a user message when a turn is stopped: not a chat message. */
 const INTERRUPT_NOTICE = "[Request interrupted by user";
@@ -81,19 +81,35 @@ function formatWhen(ms) {
  * time of a row is its newest chat message, not the file time: the Claude CLI writes extra lines
  * (cost state, last prompt) on every start and stop, so the file time moves with no new message.
  * No message time: the file time.
- * @param {string} [dir] @returns {Array<{ id: string, at: number }>} */
-export function sessionRows(dir = TRANSCRIPT_DIR) {
-  dir = path.resolve(dir); // cache keys are absolute: a relative dir never reuses another folder's entry
-  if (!existsSync(dir)) return [];
-  /** @type {Array<{ id: string, at: number }>} */
-  const rows = [];
-  for (const f of readdirSync(dir)) {
-    if (!f.endsWith(".jsonl") || f.startsWith("agent-")) continue;
-    const s = sessionSummary(path.join(dir, f));
-    if (!s?.asked) continue;
-    rows.push({ id: f.replace(/\.jsonl$/, ""), at: s.at ?? s.mtimeMs });
+ * Every chat folder is read (#339); an unreadable one gives no rows.
+ * @param {string | string[]} [dirs] @returns {Array<{ id: string, at: number }>} */
+export function sessionRows(dirs = chatFolders()) {
+  /** Each id once: the first folder that has it (the custom one first, #339). @type {Map<string, number>} */
+  const rows = new Map();
+  for (const dir of folderList(dirs).map((d) => path.resolve(d))) {
+    // cache keys are absolute: a relative dir never reuses another folder's entry
+    for (const f of listFolder(dir)) {
+      if (!f.endsWith(".jsonl") || f.startsWith("agent-")) continue;
+      const id = f.replace(/\.jsonl$/, "");
+      if (rows.has(id)) continue;
+      const s = sessionSummary(path.join(dir, f));
+      if (s?.asked) rows.set(id, s.at ?? s.mtimeMs);
+    }
   }
-  return rows.sort((a, b) => b.at - a.at).slice(0, 15);
+  return [...rows]
+    .map(([id, at]) => ({ id, at }))
+    .sort((a, b) => b.at - a.at)
+    .slice(0, 15);
+}
+
+/** The file names in `dir`; [] when it is missing or cannot be read (#339: the list never fails).
+ * @param {string} dir @returns {string[]} */
+function listFolder(dir) {
+  try {
+    return readdirSync(dir);
+  } catch {
+    return [];
+  }
 }
 
 /** What the list reads of the session names (#313, session-names.js): the saved names and
@@ -102,11 +118,11 @@ export function sessionRows(dir = TRANSCRIPT_DIR) {
 
 /** The 15 newest sessions (sessionRows) as the page lists them. The title is the session's saved
  * name only (#313), "" while it has none; `naming`: a name is being made now. Starts nothing.
- * @param {string} [dir] @param {NamesView} [names]
+ * @param {string | string[]} [dirs] @param {NamesView} [names]
  * @returns {import("../../../lib/types.js").RecentSession[]} */
-export function recentSessions(dir = TRANSCRIPT_DIR, names = undefined) {
+export function recentSessions(dirs = chatFolders(), names = undefined) {
   const saved = names?.saved() ?? {};
-  return sessionRows(dir).map((r) => ({
+  return sessionRows(dirs).map((r) => ({
     id: r.id,
     title: saved[r.id]?.name ?? "",
     when: formatWhen(r.at),
@@ -114,15 +130,19 @@ export function recentSessions(dir = TRANSCRIPT_DIR, names = undefined) {
   }));
 }
 
-/** Delete a session transcript in `dir`. Returns false if the id is invalid or the file
- * does not exist. The delete route calls it through session-names.js, which also drops the name.
- * @param {string} id @param {string} [dir] @returns {boolean} */
-export function deleteSession(id, dir = TRANSCRIPT_DIR) {
+/** Delete a session transcript in each of `dirs` that has it (#339). Returns false if the id is
+ * invalid or no folder has the file. The delete route calls it through session-names.js, which
+ * also drops the name. @param {string} id @param {string | string[]} [dirs] @returns {boolean} */
+export function deleteSession(id, dirs = chatFolders()) {
   if (!/^[\w-]+$/.test(id)) return false;
-  const file = path.join(dir, `${id}.jsonl`);
-  if (!existsSync(file)) return false;
-  rmSync(file);
-  return true;
+  let deleted = false;
+  for (const dir of folderList(dirs)) {
+    const file = path.join(dir, `${id}.jsonl`);
+    if (!existsSync(file)) continue;
+    rmSync(file);
+    deleted = true;
+  }
+  return deleted;
 }
 
 // Chat history (main-loop messages only) for replay when resuming. Tool calls
@@ -134,12 +154,15 @@ export function sessionHistory(id, since = null) {
   return historyItems(sessionEntries(id), since); // by time, each message once: a compact repeats old entries
 }
 
-/** The parsed entries of session `id`'s transcript in `dir`, in file order; [] when the id is
- * invalid or the file is missing. A line that does not parse is skipped.
- * @param {string} id @param {string} [dir]
+/** The parsed entries of session `id`'s transcript, from the first of `dirs` that has it (the
+ * custom folder first, #339), in file order; [] when the id is invalid or no folder has the file.
+ * A line that does not parse is skipped.
+ * @param {string} id @param {string | string[]} [dirs]
  * @returns {import("../../../lib/types.js").TranscriptEntry[]} */
-export function sessionEntries(id, dir = TRANSCRIPT_DIR) {
-  const file = path.join(dir, `${id}.jsonl`);
-  if (!/^[\w-]+$/.test(id) || !existsSync(file)) return [];
-  return parseEntries(readFileSync(file, "utf8"));
+export function sessionEntries(id, dirs = chatFolders()) {
+  if (!/^[\w-]+$/.test(id)) return [];
+  const file = folderList(dirs)
+    .map((dir) => path.join(dir, `${id}.jsonl`))
+    .find((f) => existsSync(f));
+  return file ? parseEntries(readFileSync(file, "utf8")) : [];
 }

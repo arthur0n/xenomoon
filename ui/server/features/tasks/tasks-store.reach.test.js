@@ -5,7 +5,7 @@
 // marks of unknown sessions; a deleted chat's tasks go. The real store over a temp project dir.
 import { test, beforeEach, after } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs"; // prettier-ignore
 import path from "node:path";
 import { testTempDir } from "../../../lib/test-temp-dir.js";
 import { asProjectServer, startedOn } from "../../core/gh-identity-test-support.js";
@@ -16,6 +16,7 @@ after(asProjectServer(undefined));
 const scratch = realpathSync(testTempDir("xeno-reach-"));
 process.env.GAME_DIR = scratch;
 const store = { ...(await import("./tasks-store.js")), ...(await import("./tasks-store.chats.js")) }; // prettier-ignore
+const { chatIds } = await import("../../core/chat-folder.js");
 
 /** @typedef {import("../../../lib/types.js").Task} Task */
 /** @typedef {import("../../core/connection.js").LiveSession} LiveSession */
@@ -160,6 +161,80 @@ test("the server start: a mark of a session with no chat on disk is dropped, so 
     null,
     "nothing to drop: nothing written",
   );
+});
+
+/** The start's clean-up, the function project-server.js calls (#339), over `folders`.
+ * @param {string[]} folders */
+const startCleanUp = (folders) => store.forgetGoneChats(() => chatIds(folders));
+
+test("project-server.js runs the start's clean-up when it listens (#339)", () => {
+  const server = readFileSync(new URL("../../start/project-server.js", import.meta.url), "utf8");
+  assert.match(server, /import \{[^}]*\bforgetGoneChats\b[^}]*\} from "\.\.\/features\/tasks\/tasks-store\.chats\.js";/); // prettier-ignore
+  assert.match(server, /restoreOtherAtStart\(\);[^}]*\bforgetGoneChats\(\);/s); // prettier-ignore
+});
+
+/** The session marks on the board. */
+const marks = () => store.readTasks().map((t) => [t.id, t.session, t.askedBy, t.flow?.session]);
+
+/** Run `fn` with console.log caught; the lines it logged. @param {() => void} fn */
+function logged(fn) {
+  /** @type {string[]} */
+  const lines = [];
+  const orig = console.log;
+  console.log = (...a) => void lines.push(a.join(" "));
+  try {
+    fn();
+  } finally {
+    console.log = orig;
+  }
+  return lines;
+}
+
+test("the start with no chat folder found removes no mark and logs one line (#339)", () => {
+  seed();
+  const before = marks();
+  const lines = logged(() => {
+    assert.equal(startCleanUp([path.join(scratch, "no-such")]), null);
+  });
+  assert.deepEqual(marks(), before);
+  assert.equal(lines.length, 1);
+  assert.match(lines[0] ?? "", /no session mark removed/);
+});
+
+test("the start with an unreadable chat folder removes no mark and logs one line (#339)", () => {
+  seed();
+  const shut = path.join(scratch, "shut");
+  const open = path.join(scratch, "open");
+  mkdirSync(shut, { recursive: true });
+  mkdirSync(open, { recursive: true });
+  writeFileSync(path.join(shut, "B.jsonl"), "");
+  writeFileSync(path.join(open, "A.jsonl"), "");
+  const before = marks();
+  chmodSync(shut, 0o000);
+  try {
+    const lines = logged(() => {
+      assert.equal(startCleanUp([shut, open]), null);
+    });
+    assert.equal(lines.length, 1);
+  } finally {
+    chmodSync(shut, 0o755);
+  }
+  assert.deepEqual(marks(), before);
+});
+
+test("the start with a readable folder removes exactly the marks of chats that are gone (#339)", () => {
+  seed();
+  const custom = path.join(scratch, "custom");
+  const plain = path.join(scratch, "plain");
+  mkdirSync(custom, { recursive: true });
+  mkdirSync(plain, { recursive: true });
+  writeFileSync(path.join(plain, "A.jsonl"), "");
+  assert.ok(startCleanUp([custom, plain]));
+  const t = (/** @type {string} */ id) => store.readTasks().find((x) => x.id === id);
+  assert.equal(t("a1")?.session, "A");
+  assert.equal(t("ga")?.session, "A");
+  assert.equal(t("b1")?.session, undefined);
+  assert.equal(t("qb")?.askedBy, undefined);
 });
 
 test("a deleted chat: its tasks and goal go; its issue, card and the persistent task stay, shared", () => {

@@ -2,7 +2,6 @@
 // once at startup. Importing this module also validates --allow and exits on a
 // bad value (a load-time side effect, by design).
 import { readFileSync, existsSync } from "node:fs";
-import { homedir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseJSON } from "../../lib/json.js";
@@ -639,12 +638,3 @@ export function getBranchModelBlock() {
     "re-derive or override it yourself."
   );
 }
-
-// Claude Code's own transcript store for this project — every session here is
-// listed and resumable, terminal ones included.
-export const TRANSCRIPT_DIR = path.join(
-  homedir(),
-  ".claude",
-  "projects",
-  PROJECT_DIR.replace(/[/.]/g, "-"),
-);

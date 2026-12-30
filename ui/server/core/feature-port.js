@@ -33,7 +33,7 @@
  * @property {(agent: string | undefined, agentId?: string) => Task[] | null} closeOpenByAgent with `agentId` (a helper's SDK task_id, #270): its tasks by that id only; null = none closed, nothing written
  * @property {(running: Set<string>, anyBackgroundLive?: boolean, session?: string) => Task[] | null} closeStragglerTasks
  * @property {(from: string, to: string) => Task[] | null} moveSession a resumed chat's new SDK id (#327): its board marks move to it; null = none
- * @property {(known: (id: string) => boolean) => Task[] | null} forgetUnknownSessions the server start (#327): marks of a session with no chat become shared
+ * @property {(known: ((id: string) => boolean) | null) => Task[] | null} forgetUnknownSessions the server start (#327): marks of a session with no chat become shared; null (#339): no chat folder read, nothing removed
  * @property {(id: string) => Task[] | null} dropChat a deleted chat (#327): its tasks and goal go, the rest of it becomes shared
  * @property {(projectDir: string) => { since: string, by: string } | null} readPause
  * @property {(projectDir: string) => boolean} isPaused

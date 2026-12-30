@@ -69,7 +69,7 @@ const tick = async () => {
   for (let i = 0; i < 10; i += 1) await Promise.resolve();
 };
 
-/** @param {{ dir: string, file: string }} p @param {import("./session-names.js").Namer} name
+/** @param {{ dir: string | string[], file: string }} p @param {import("./session-names.js").Namer} name
  * @param {() => boolean} [paused] */
 function namer(p, name, paused = () => false, timer = fakeTimer()) {
   /** @type {object[]} */
@@ -317,6 +317,30 @@ void test("a deleted session's name is dropped at the next save", async () => {
   await names.settled();
   assert.deepEqual(Object.keys(readNames(p.file)), ["kept"]);
   assert.ok(existsSync(p.file));
+});
+
+void test("a chat folder that cannot be read: every other name is kept at a save (#339)", () => {
+  const root = testTempDir("names-two-");
+  const shut = path.join(root, "my-name");
+  const open = path.join(root, "-alpha-app");
+  mkdirSync(shut);
+  mkdirSync(open);
+  writeFileSync(path.join(shut, "a.jsonl"), line("user", "a", 9));
+  writeFileSync(path.join(open, "b.jsonl"), line("user", "b", 10));
+  const file = path.join(root, ".xenomoon", "session-names.json");
+  seed(file, { a: { name: "A", at: 1, tried: 1 }, b: { name: "B", at: 1, tried: 1 } });
+  const { names } = namer({ dir: [shut, open], file }, heldNamer().name);
+  chmodSync(shut, 0o000);
+  try {
+    assert.equal(names.deleteSession("b"), true);
+  } finally {
+    chmodSync(shut, 0o755);
+  }
+  assert.deepEqual(
+    Object.keys(readNames(file)),
+    ["a"],
+    "a's folder was unreadable: its name stays",
+  );
 });
 
 void test("cleanName keeps one plain line", () => {

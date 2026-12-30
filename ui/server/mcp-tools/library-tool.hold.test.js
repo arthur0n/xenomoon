@@ -134,7 +134,9 @@ test("a client new with no issue, or an issue with no open flow, is refused with
   for (const issue of [undefined, 5, 8]) {
     const r = await call({ ...RULE, issue });
     assert.equal(r.isError, true);
-    assert.match(String(r.content[0]?.text), /give `issue`, the issue the record belongs to \(its flow open\), or give audience `internal`$/); // prettier-ignore
+    assert.match(String(r.content[0]?.text), /give `issue`, the issue the record belongs to \(its flow open\), or give audience `internal`\. /); // prettier-ignore
+    // #331: with no real issue open, the entry waits for the next issue on the board.
+    assert.match(String(r.content[0]?.text), /With no real issue open, open none for it: the entry waits for the next issue \(the tasks tool, op "add" with `nextIssue`\)$/); // prettier-ignore
   }
   assert.equal(held(), undefined);
 });

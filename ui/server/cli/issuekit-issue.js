@@ -18,18 +18,24 @@ import { readFields } from "./issuekit-record.js";
 import { assertMayClose, closeTarget } from "./issuekit-close.js";
 import { KINDS, checkRecord, renderRecord, fieldList } from "../../lib/issue-kinds.js";
 import { TITLE_MAX } from "../../lib/issue-title.js";
+import { SETUP_RULE, changesRefusal } from "../../lib/setup-files.js";
+import { ownerSaidCheck } from "../../lib/owner-asks.js";
 
 /** @typedef {import("./issuekit-lib.js").Flags} Flags */
 /** @typedef {import("./issuekit-record.js").GhFn} GhFn */
-/** @typedef {{ gh?: GhFn, cwd?: string, log?: (line: string) => void,
- *   readInput?: (source: string) => string, exit?: (code: number) => void }} IssueDeps */
+/** `env`: the variables a project session sets (XENOMOON_PROJECT_SESSION, XENOMOON_PROJECT_DIR) and
+ * the chat's id (CLAUDE_CODE_SESSION_ID); default process.env.
+ * @typedef {{ gh?: GhFn, cwd?: string, log?: (line: string) => void,
+ *   readInput?: (source: string) => string, exit?: (code: number) => void,
+ *   env?: Record<string, string | undefined> }} IssueDeps */
 
 /** The longest title, in characters, on one line (ui/lib/issue-title.js). */
 export { TITLE_MAX };
 /** The reasons `gh issue close --reason` takes (gh issue close --help). */
 const CLOSE_REASONS = ["completed", "not planned"];
 const INTAKE = /** @type {import("../../lib/issue-kinds.js").KindSpec} */ (KINDS.intake);
-const NEW_USAGE = 'issuekit new --title "<title>" --from-file <json|-> [--label a,b] [--force]';
+const NEW_USAGE =
+  'issuekit new --title "<title>" --from-file <json|-> [--label a,b] [--force] [--owner-said "<the owner\'s words>"]';
 
 /** @param {string} source */
 const readSource = (source) => readFileSync(source === "-" ? 0 : source, "utf8");
@@ -78,7 +84,47 @@ function intakeBody(flags, readInput) {
   // The intake text uses no issue number; 1 stands in for the one the issue will get.
   const { error } = checkRecord("intake", f, { issue: 1 });
   if (error) throw refuse(error.replace(/\.$/, ""));
-  return renderRecord("intake", f, { issue: 1 });
+  return { body: renderRecord("intake", f, { issue: 1 }), changes: f.changes };
+}
+
+const CHANGES_FORM = '"changes": one line per thing changed, "<file or area> — <what>"';
+
+/**
+ * In a project session (#331), the refusal of a new issue by its `changes` lines, or null when it
+ * opens: no lines, a line not in the form, only an unclear area, or only setup files (CLAUDE.md,
+ * .gitignore, library entries; ui/lib/setup-files.js). An issue only for setup files opens when the
+ * owner asked for it in his own words (`--owner-said`); `owner` is then his whole message.
+ * `--force` skips none of it.
+ * @param {unknown} changes @param {Flags} flags @param {Record<string, string | undefined>} env
+ * @returns {{ refusal: string } | { owner?: string } } */
+function changesGate(changes, flags, env) {
+  if (env.XENOMOON_PROJECT_SESSION !== "1") return {};
+  const r = changesRefusal(changes);
+  if (!r) return {};
+  const done = "Nothing was created.";
+  if (r.kind === "none") return { refusal: `new: in a project session the fields need ${CHANGES_FORM}. ${done}` }; // prettier-ignore
+  if (r.kind === "form") return { refusal: `new: the changes line "${r.line}" is not written as "<file or area> — <what>". ${done}` }; // prettier-ignore
+  if (r.kind === "unclear") return { refusal: `new: the changes line "${r.line}" names an area, not a file: name the file it changes. ${done}` }; // prettier-ignore
+  if (flags["owner-said"] === undefined)
+    return { refusal: `new: every changes line is CLAUDE.md, .gitignore or library entries. ${SETUP_RULE} If the owner asked for this issue in his own words, pass them: --owner-said "<his words>". ${done}` }; // prettier-ignore
+  const said = ownerSaidCheck({
+    words: str(flags["owner-said"]),
+    id: env.CLAUDE_CODE_SESSION_ID,
+    dir: env.XENOMOON_PROJECT_DIR,
+    lines: changes,
+  });
+  if (!said.ok) return { refusal: `new: ${said.why}. ${SETUP_RULE} ${done}` };
+  return { owner: said.text };
+}
+
+/** The intake body of `new` and, for an issue only for setup files, the owner's whole message
+ * that asked for it; a refusal throws (changesGate), nothing created. @param {Flags} flags
+ * @param {IssueDeps} deps @returns {{ body: string, owner?: string }} */
+function checkedIntake(flags, deps) {
+  const { body, changes } = intakeBody(flags, deps.readInput ?? readSource);
+  const gate = changesGate(changes, flags, deps.env ?? process.env);
+  if ("refusal" in gate) throw new Error(gate.refusal);
+  return { body, owner: gate.owner };
 }
 
 /** @typedef {{ number?: number, title?: string, url?: string }} Hit */
@@ -101,7 +147,7 @@ export function cmdNew(pos, flags, deps = {}) {
   if (!title) throw new Error(`new needs --title "<title>": ${NEW_USAGE}`);
   const bad = titleError(title);
   if (bad) throw new Error(`new: ${bad}. Nothing was created.`);
-  const body = intakeBody(flags, deps.readInput ?? readSource);
+  const { body, owner } = checkedIntake(flags, deps);
   const config = findConfig(cwd);
   maybeSwitchUser(flags, { mutating: true, config, gh, cwd });
   const repo = resolveRepo(flags, cwd, config);
@@ -130,6 +176,7 @@ export function cmdNew(pos, flags, deps = {}) {
   const args = issueCreateArgs(repo, title);
   if (flags.label) for (const l of String(flags.label).split(",")) args.push("--label", l.trim());
   const r = gh(args, { input: body });
+  if (owner) log(`The owner asked for it: "${owner}"`);
   log(`created: ${r.out}`);
 }
 

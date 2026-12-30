@@ -208,7 +208,8 @@ export const BODY_KINDS = Object.freeze({
   }),
   intake: kind({
     mode: "body",
-    whole: { lines: 16, chars: 2000 },
+    // 16 lines and 2000 characters, plus the `changes` label and its 8 lines (#331)
+    whole: { lines: 25, chars: 3300 },
     heading: () => "",
     render: intakeRender,
     guard: bodyGuard,
@@ -218,6 +219,9 @@ export const BODY_KINDS = Object.freeze({
       field("steps", "Steps to reproduce", false, 6, 900, { list: true }),
       field("area", "Account / area", false, 1, 150),
       field("env", "Env", false, 1, 150),
+      // What the issue changes, "<file or area> — <what>" (#331): issuekit new needs it in a
+      // project session and refuses an issue only for CLAUDE.md, .gitignore or library entries.
+      field("changes", "Changes", false, 8, 1200, { list: true }),
     ],
   }),
   prd: kind({

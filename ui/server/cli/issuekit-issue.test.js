@@ -36,8 +36,9 @@ const fields = {
 
 /** Runs `fn` with the fake; the printed lines, the exit code, or the refusal.
  * @param {(deps: import("./issuekit-issue.js").IssueDeps) => void} fn
- * @param {ReturnType<typeof fakeGh>} fake @param {string} [input] */
-function run(fn, fake, input = JSON.stringify(fields)) {
+ * @param {ReturnType<typeof fakeGh>} fake @param {string} [input]
+ * @param {Record<string, string | undefined>} [env] the shell's variables: none, outside a project session */
+function run(fn, fake, input = JSON.stringify(fields), env = {}) {
   /** @type {string[]} */
   const lines = [];
   /** @type {number | null} */
@@ -48,6 +49,7 @@ function run(fn, fake, input = JSON.stringify(fields)) {
       cwd,
       log: (l) => lines.push(l),
       readInput: () => input,
+      env,
       exit: (c) => {
         code = c;
       },

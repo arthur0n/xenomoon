@@ -46,7 +46,7 @@ export function issueChangeDir(raw, deps) {
 
 /** The refusal of a client record with no issue whose flow is open. @param {string} why */
 const noIssue = (why) =>
-  `${why}, and a client record is written only into its issue's change folder: give \`issue\`, the issue the record belongs to (its flow open), or give audience \`internal\``;
+  `${why}, and a client record is written only into its issue's change folder: give \`issue\`, the issue the record belongs to (its flow open), or give audience \`internal\`. With no real issue open, open none for it: the entry waits for the next issue (the tasks tool, op "add" with \`nextIssue\`)`;
 
 /**
  * The complete record of a `new` input. @param {import("./library-tool.js").LibraryInput} i

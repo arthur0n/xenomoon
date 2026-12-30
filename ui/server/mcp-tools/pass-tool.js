@@ -66,6 +66,9 @@ export const FILE_TITLE = "File a framework issue";
  * }} PassDeps
  */
 
+/** A raw gh command that opens an issue: `gh issue create`, flags between allowed (#331). */
+const RAW_ISSUE_CREATE = /(?<![\w-])gh\s+(?:-\S+\s+(?:\S+\s+)?)*issue\s+(?:-\S+\s+(?:\S+\s+)?)*(?:create|new)(?![\w-])/; // prettier-ignore
+
 /** @param {string} text */
 const answer = (text) => ({ content: [{ type: /** @type {const} */ ("text"), text }] });
 
@@ -97,6 +100,9 @@ function refusalOf(input, caller, d) {
   if (where) return where;
   const framework = frameworkCodeRefusal(input.command, input.cwd, d.projectDir);
   if (framework) return framework;
+  // A pass never opens an issue with raw gh (#331): issuekit new does, and checks what it changes.
+  if (RAW_ISSUE_CREATE.test(input.command))
+    return "A pass never opens an issue with raw gh: `issuekit new` opens it, with its `changes` lines. Nothing was run."; // prettier-ignore
   const broken = d.guardsBroken();
   if (broken) return broken;
   const deny = d.destructiveDeny(input.command);

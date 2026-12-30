@@ -95,8 +95,9 @@ test("intake: the contract's guards — How far, PRD link, heading, fence, comme
         steps: Array.from({ length: 6 }, () => "s".repeat(140)),
         area: "r".repeat(150),
         env: "v".repeat(150),
+        changes: Array.from({ length: 8 }, () => "c".repeat(149)),
       },
-      /intake: the rendered text is \d+ characters long, over the limit of 2000/,
+      /intake: the rendered text is \d+ characters long, over the limit of 3300/,
     ],
   ];
   for (const [patch, rx] of cases) {
@@ -106,19 +107,19 @@ test("intake: the contract's guards — How far, PRD link, heading, fence, comme
   }
 });
 
-test("intake: every field at its line limit fits the whole limit of 16 lines", () => {
+test("intake: every field at its line limit fits the whole limit of 25 lines (16, and 9 of changes, #331)", () => {
   const max = {
     whatHappened: "a\nb\nc",
     expected: "e\nf",
     steps: ["1", "2", "3", "4", "5", "6"],
     area: "r",
     env: "v",
+    changes: Array.from({ length: 8 }, (_, i) => `f${i}.js — c`),
   };
   assert.deepEqual(checkRecord("intake", max, { issue: 1 }), {});
   const text = renderRecord("intake", max, { issue: 1 });
-  assert.equal(text.split("\n").filter((l) => l.trim()).length, 16);
+  assert.equal(text.split("\n").filter((l) => l.trim()).length, 25);
 });
-
 const prd = () => ({
   prd: "design/stats-page.md",
   acceptance: ["GET /stats returns 200 with the session", "[human check] the list reads well"],

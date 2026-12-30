@@ -27,6 +27,7 @@ import { runningNow } from "../core/http/status.js";
 import { findByKey, liveSessions } from "../core/registry.js";
 import { releaseHeldRetries } from "../core/stream.js";
 import { firstMoveNote, routedOp } from "./task-tool.route.js";
+import { waitingLines } from "../features/tasks/next-issue.js";
 
 /** @typedef {import("../core/owner-requests.js").OwnerRequest} OwnerRequest */
 
@@ -112,6 +113,19 @@ const REQUEST = z
     'flow, with `route`: the owner\'s request this issue came from, copied word for word from what he typed in this chat ({op:"flow", issue:84, route:"bug", request:"the login page is down, it\'s an outage"}); any issue numbers in it must include this issue',
   );
 
+/** The `nextIssue` of op "add" (#331): a change to CLAUDE.md, .gitignore or library entries waits
+ * on the board for the next real issue. */
+const NEXT_ISSUE = z
+  .object({
+    change: z.string(),
+    repo: z.string().optional(),
+    state: z.enum(["to do", "already changed"]).optional(),
+  })
+  .optional()
+  .describe(
+    'add, main agent only: a change only to CLAUDE.md, .gitignore or library entries, which gets no issue of its own; it waits as one row for the next real issue ({op:"add", nextIssue:{change:"CLAUDE.md — add the test command"}}). `repo`: the repo\'s workspace name, in a project of several repos. A move of an issue to Direction or Contract names each waiting row: put it in that issue\'s contract, then close the row',
+  );
+
 /** The work still running besides the caller's own turn, which made this call (#168). */
 const othersRunning = () => Math.max(0, runningNow() - 1);
 
@@ -119,7 +133,7 @@ const othersRunning = () => Math.max(0, runningNow() - 1);
  * remove the pause file (pause.js) and only read the board; every other op is applyTaskOp's.
  * @param {Parameters<typeof applyTaskOp>[0] & { _by: string }} input @param {string} now
  * @param {string} [key] the calling session's key (#156): a wait card the op opens asks it
- * @returns {{ list: import("../../lib/types.js").Task[], error?: string, info?: string }} */
+ * @returns {{ list: import("../../lib/types.js").Task[], error?: string, info?: string, issue?: string | number }} */
 function runOp(input, now, key) {
   if (input.op === "complete_open") return { list: closeOpenAgentTasks(input._by, input._agentId) };
   if (input.op === "pause") {
@@ -206,7 +220,7 @@ function answerOp(given, send, key, requests = []) {
   const short = isHelperSmallOp(input);
   const before = short ? readTasks() : [];
   const now = new Date().toISOString();
-  const { list, error, info } = runOp({ ...input, _by: by, _agentId: agentId }, now, key);
+  const { list, error, info, issue } = runOp({ ...input, _by: by, _agentId: agentId }, now, key);
   send({ type: "tasks", tasks: list });
   // A refusal is reported first, then op "flow"'s or op "next"'s status line, then the board.
   const notice = pauseNoticeFor(PROJECT_DIR, input.op, [error, info], othersRunning());
@@ -216,7 +230,10 @@ function answerOp(given, send, key, requests = []) {
     ? summarize(list, key)
     : !error && shortAnswer(input, by, before, list, agentId);
   const routeNote = note ?? firstMoveNote(input, list);
-  return [error, routeNote, info, more, notice, tail].filter(Boolean).join("\n");
+  // A move to Direction or Contract names the changes waiting for the next issue (#331).
+  // Read with the issue key the store resolved for the move, never the raw input (`repo` is in it).
+  const waiting = error || issue === undefined ? undefined : waitingLines({ ...input, issue }, list); // prettier-ignore
+  return [error, routeNote, info, waiting, more, notice, tail].filter(Boolean).join("\n");
 }
 
 /** A tool result of one text. @param {string} text */
@@ -321,6 +338,7 @@ export function makeTaskTool(send, key, requestsOf = sessionRequests) {
       accept: ACCEPT,
       route: ROUTE,
       request: REQUEST,
+      nextIssue: NEXT_ISSUE,
       // Internal: the creating agent, set by the server (canUseTool) — do not set it yourself.
       _by: z.string().optional().describe("internal — server-set; ignore"),
       // Internal: a helper's own id, set by the sub-agent grant hook (#262) — do not set it yourself.

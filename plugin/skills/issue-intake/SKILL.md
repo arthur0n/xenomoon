@@ -53,11 +53,13 @@ the defect, and route the intent to the design path.
   "expected": "…",
   "steps": ["…", "…"],
   "area": "signed-in user, stats page",
-  "env": "prod URL or local dev"
+  "env": "prod URL or local dev",
+  "changes": ["src/stats.js — fill the empty page", "CLAUDE.md — add the test command"]
 }
 ```
 
 `expected`, `steps`, `area` and `env` are given only if the notes contain them.
+`changes` is needed in a project session: one line per thing the issue changes, "<file or area> — <what>".
 
 **Label:** `bug` for a defect, `feedback` otherwise. An intent note filed here for tracking is
 `feedback` — **never `bug`**, because the label is what routes it later.
@@ -105,6 +107,11 @@ touch GitHub:
 - **no issue yet, and the work warrants tracking** → `issuekit new --title "<PRD title>" --from-file <json> --label design`
   with the intake fields of section 2. `new` prints the number of the issue: use it as `<N>` in the
   prd record above
+- **a change only to CLAUDE.md, .gitignore or library entries** → no issue of its own. It waits on
+  the board for the next real issue (the tasks tool, op `add` with `nextIssue`) and goes into that
+  issue's contract. `issuekit new` needs its `changes` lines, "<file or area> — <what>", and refuses
+  an issue only for these files. Only the owner's own words asking for that issue open it
+  (`--owner-said`).
 - **the slice is trivial and needs no tracker entry** → skip the issue, and say so
 
 If a label does not exist and the edit fails, **say which** — never silently drop it. The `design`

@@ -52,6 +52,7 @@ function args(input) {
     why: undefined,
     route: undefined,
     request: undefined,
+    nextIssue: undefined,
     ...input,
   };
 }

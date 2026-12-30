@@ -122,6 +122,10 @@
  * of the session they were sent to: the live session holding the issue, else the card's asker, else
  * the answering page's session; absent when none was known (ui/server/features/tasks/tasks-store.wait.js otherClose).
  * @typedef {{ words: string, session?: string }} WaitOther */
+/** A change waiting for the next issue (#331): `change`, "<file> — <what>"; `repo`, its repo's
+ * workspace name in a project of several repos; `state`, "to do", or "already changed" when the file
+ * was changed at once (#334).
+ * @typedef {{ change: string, repo?: string, state: "to do" | "already changed" }} NextIssueChange */
 /** A question option: a plain label, or a label with what it means in this project.
  * @typedef {string | { label: string, meaning?: string }} TaskOption */
 /**
@@ -391,6 +395,7 @@
  * @property {P0Shown} [rejectedP0] - wait card of a rejected P0 only (#162): the review head and the finding id it shows; the owner's answer lands on that finding only, and a card whose head or finding no longer matches is closed as stale with nothing saved (tasks-store.wait.p0.js p0Answer)
  * @property {RemovalRecord} [removal] - "remove-issues" question only (#296): what the card names and what its answer did
  * @property {WeeklyRecord} [weekly] - the weekly card only (#326, a question with no preset): the hub's card, its ticks and the issues filed
+ * @property {NextIssueChange} [nextIssue] - a waiting row only (#331): a change to CLAUDE.md, .gitignore or library entries that gets no issue of its own and joins the next real issue (ui/server/features/tasks/next-issue.js); filed by the main agent's op "add", owned by no agent or chat, closed once it is in an issue's contract
  * @property {true} [wait] - question only: the wait card of the issue's stay in Waiting for the owner; only the owner's answer from the page records it (ui/server/features/tasks/tasks-store.wait.js isWaitCard; the page's twin is card-rules.js isWaitCard)
  * @property {string} created - ISO timestamp
  */

@@ -67,6 +67,8 @@ import { projectIssueCtx, resolvedFlowOp, tagIssue } from "./tasks-store.issue.j
 import { renamedMove } from "./tasks-store.rename.js";
 import { boardWritten, heldWrite, stagedBoard } from "./tasks-store.stage.js";
 import { restartOp } from "./tasks-store.remove.js";
+import { nextIssueRefusal } from "./next-issue.js";
+import { addTasks } from "./tasks-store.add.js";
 
 // A land records what it wrote on the flow through this file's one flow writer (#76).
 useFlowWriter(writeFlowRecord);
@@ -223,6 +225,7 @@ const boardGuard = (list, op, origin) =>
   presetGuard(list, op, origin) ??
   waitCardGuard(list, op, origin) ??
   goalRefusal(list, op, origin) ??
+  nextIssueRefusal(op) ??
   todoGuard(list, op);
 
 /**
@@ -262,33 +265,19 @@ function nextOp(list, issue, rules) {
   return { info: `${issueLabel(key)} has no open flow; nothing was moved.` };
 }
 
-/** Op "add": pushes one task, or each item of a batch (`tasks`), onto `list`. `_by` (the creating
- * agent) and a helper's `_agentId` (#262) ride on the top-level op: injected into every spec, for
- * the closers. An item that names no issue takes the top-level one (#305), so the board draws it
- * under that issue.
- * @param {Task[]} list @param {{ title?: string, owner?: string, note?: string, issue?: string | number, _by?: string, _agentId?: string, tasks?: Array<{ title?: string, owner?: string, note?: string, issue?: string | number }> }} op
- * @param {string} now */
-function addTasks(list, op, now) {
-  const specs = Array.isArray(op.tasks) ? op.tasks : [op];
-  for (const spec of specs) {
-    const issue = spec.issue ?? op.issue;
-    list.push(makeTask(list, { ...spec, issue, agent: op._by, agentId: op._agentId }, now));
-  }
-}
-
 /**
  * applyOp with the refusal reason. A refused op leaves the board unchanged and is not
  * written; `error` says why (a flow budget refusal is the one exception: its forced
  * waiting state IS written). `info` is op "flow"'s and op "next"'s status line. Every board mutation
  * path (tasks tool, browser task_update) goes through here, so the flow-task guard
  * lives here and nowhere else.
- * @param {{ op: string, title?: string, owner?: string, note?: string, status?: string, id?: string, _by?: string, _agentId?: string, _session?: string, _route?: string, _request?: string, answer?: string, typed?: boolean, issue?: string | number, repo?: string, to?: string, waitsFor?: string | number, confirmed?: boolean, why?: string, slice?: number, red?: boolean, package?: unknown, adopt?: unknown, accept?: unknown, tag?: unknown, tasks?: Array<{ title?: string, owner?: string, note?: string, issue?: string | number }> }} op
+ * @param {{ op: string, title?: string, owner?: string, note?: string, status?: string, id?: string, _by?: string, _agentId?: string, _session?: string, _route?: string, _request?: string, answer?: string, typed?: boolean, issue?: string | number, repo?: string, to?: string, waitsFor?: string | number, confirmed?: boolean, why?: string, slice?: number, red?: boolean, package?: unknown, adopt?: unknown, accept?: unknown, tag?: unknown, nextIssue?: import("./next-issue.js").NextIssueInput, tasks?: Array<{ title?: string, owner?: string, note?: string, issue?: string | number }> }} op
  *   `_session` is the store's own (from `origin.session`): a value the caller put there is replaced
  * @param {string} now
  * @param {OpOrigin} [origin] default: not the owner, no session
  * @param {import("./publish-check.js").PublishDeps} [publishDeps] the gh/git readers of the
  *   Publish → Waiting for the proof check (default: the real ones, in PROJECT_DIR)
- * @returns {{ list: Task[], error?: string, info?: string, accept?: import("./tasks-store.wait.js").AcceptPick, removal?: import("./tasks-store.remove.js").RemovalOutcome, weekly?: string }}
+ * @returns {{ list: Task[], error?: string, info?: string, accept?: import("./tasks-store.wait.js").AcceptPick, removal?: import("./tasks-store.remove.js").RemovalOutcome, weekly?: string, issue?: string | number }}
  *   `removal`: what the owner's answer on a removal card did (#296); `weekly`: the weekly card
  *   whose button asked to file its ticked findings (#326)
  */
@@ -408,7 +397,7 @@ function readRepaired(now) {
  * @param {Task[]} list @param {Parameters<typeof applyTaskOp>[0]} given @param {string} now
  * @param {import("./publish-check.js").PublishDeps} [publishDeps] see applyTaskOp
  * @param {boolean} [ownerPick] the owner's pick on a card (pickMove): the pause does not refuse it
- * @returns {{ list: Task[], error?: string, info?: string }} */
+ * @returns {{ list: Task[], error?: string, info?: string, issue?: string | number }} */
 function flowOp(list, given, now, publishDeps, ownerPick) {
   const found = resolvedFlowOp(list, given, projectIssueCtx(PROJECT_DIR));
   if ("error" in found) return { list, error: found.error };
@@ -433,7 +422,7 @@ function flowOp(list, given, now, publishDeps, ownerPick) {
   if (op.slice != null || op.red === true) return sliceOp(list, op, rules, now);
   const res = flowMove(list, op, now, rules, publishDeps);
   if (res.list !== list) writeTasks(res.list);
-  return res;
+  return { ...res, issue: op.issue }; // the key the move resolved (#331: its waiting rows)
 }
 
 /** The rules of op `op` on `issue` (issueRules) with the install's sync hold and the owner's pause.
@@ -748,7 +737,8 @@ function closeOpen(agent, agentId) {
   const held = heldWaitCards(all);
   let changed = false;
   const list = all.map((t) => {
-    if (!isCallersTask(t, agent, agentId) || t.status === "done" || t.kind === "flow" || held.has(t.id)) return t; // prettier-ignore
+    // A waiting row (#331) is no agent's: it stays until it is in an issue's contract.
+    if (!isCallersTask(t, agent, agentId) || t.status === "done" || t.kind === "flow" || held.has(t.id) || t.nextIssue) return t; // prettier-ignore
     changed = true;
     return { ...t, status: /** @type {Task["status"]} */ ("done") };
   });

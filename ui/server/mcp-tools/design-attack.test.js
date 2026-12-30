@@ -133,6 +133,7 @@ async function flow(issue, to) {
         repo: undefined,
         route: undefined,
         request: undefined,
+        nextIssue: undefined,
       },
       {},
     ),

@@ -7,6 +7,7 @@ import { readComments } from "../features/tasks/tasks-store.comments.js";
 import { findOpenFlow, questionGate, questionIssue, stateOf } from "../features/tasks/flow-task.js";
 import { DB_ASK_RULE, isDbAsk } from "../../lib/db-ask.js";
 import { parseIssueRef } from "../../lib/issue-ref.js";
+import { SETUP_RULE, offersSetupIssue } from "../../lib/setup-files.js";
 import { PROJECT_DIR } from "../core/config.js";
 import { readBuildOutside } from "../../lib/project-settings.js";
 import { defaultRun } from "./publish-parts.io.js";
@@ -45,6 +46,8 @@ export async function refuseQuestion(q, deps = {}) {
   // `main`: the caller's label, stamped by canUseTool; the sub-agent grant hook sets "background".
   // `repos`: a repo key is read as every tool reads it (issue-ctx.js, #265).
   const opts = { preset: q.preset, buildOutside: readBuildOutside(projectDir), main: q.agent === "main", ...toolIssueScope() }; // prettier-ignore
+  // A card never offers an issue only for CLAUDE.md, .gitignore or library entries (#331).
+  if (offersSetupIssue(`${q.question}\n${q.text ?? ""}`)) return refused(q, { message: `question refused: ${SETUP_RULE} Ask instead whether the change goes into the current issue.`, why: "setup-issue" }); // prettier-ignore
   const list = tasks();
   const effective = questionIssue(list, q.issue, opts);
   // A database yes is refused first, at every stop but Direction and Design (#269).

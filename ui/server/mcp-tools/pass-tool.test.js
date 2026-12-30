@@ -133,6 +133,23 @@ test("no issue needed: the card opens with no issue, the run clears no blocked m
   assert.match(r, /Call the flow's own tool again \(for example publish\)/);
 });
 
+test("#331: raw gh that opens an issue is refused before any card; another gh command opens the card", async () => {
+  for (const command of [
+    "gh issue create -R acme/x --title t --body b",
+    "gh -R acme/x issue create --title t",
+    "cd x; gh issue new",
+  ]) {
+    // prettier-ignore
+    const w = world();
+    const r = text(await pass({ ...INPUT, command }, "main", /** @type {any} */ (w.d)));
+    assert.match(r, /A pass never opens an issue with raw gh: `issuekit new` opens it/, command);
+    assert.deepEqual([w.cards.length, w.runs.length], [0, 0], command);
+  }
+  const w = world();
+  await pass({ ...INPUT, command: "gh issue view 3 --comments" }, "main", /** @type {any} */ (w.d)); // prettier-ignore
+  assert.equal(w.cards.length, 1);
+});
+
 /** An open issue of the framework repo, as gh search gives it. */
 const OPEN_HIT = { number: 194, title: "branch rename refused", state: "OPEN", isPullRequest: false, repository: { nameWithOwner: "owner/framework" } }; // prettier-ignore
 /** The line the card shows and adds to an open issue found, word for word. */

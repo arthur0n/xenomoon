@@ -73,6 +73,7 @@ import { saveRequestsOnId } from "./owner-requests.js";
  *   textWait?: import("./turn-end.text-wait.js").TextWait,
  *   ownerRules?: import("../../lib/types.js").OwnerRules,
  *   ownerRequests?: import("./owner-requests.js").OwnerRequest[],
+ *   ownerAsks?: import("./owner-requests.js").OwnerRequest[],
  *   compactHint?: import("./compact-hint.js").CompactHint,
  * }} LiveSession */
 /** What the pending writers need: the Map plus the activity stamp they bump (a LiveSession fits).

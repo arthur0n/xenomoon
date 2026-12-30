@@ -173,6 +173,32 @@ test("#269: a title-only flow task (no flow property) at Direction or Design pas
   }
 });
 
+// #331: no card offers an issue only for CLAUDE.md, .gitignore or library entries.
+const T7 = "The rules file must change. Open an issue to add the worktree rule to CLAUDE.md?";
+const T8 = "Yes: open issue #12 and a pull request for the CLAUDE.md and library entries";
+
+test("#331: both reported cards are refused, with or without an issue number, logged as setup-issue", async () => {
+  const deps = { readTasks: () => [flow("12", "design")], commentsGate: fakeGate({ ok: true }).gate }; // prettier-ignore
+  for (const over of [
+    { question: T7 },
+    { question: "Go on?", text: T8 },
+    { issue: 12, question: T7 },
+    { issue: 12, question: "Q?", text: T8 },
+  ]) {
+    // prettier-ignore
+    const { q, logged } = ask(over);
+    const r = await refuseQuestion(q, deps);
+    assert.match(textOf(r), /^question refused: A change only to CLAUDE\.md, \.gitignore or library entries gets no issue of its own/); // prettier-ignore
+    assert.equal(/** @type {{ why?: string }} */ (logged[0]?.[1])?.why, "setup-issue");
+  }
+});
+
+test("#331: asking to add the change to the current issue passes", async () => {
+  const deps = { readTasks: () => [flow("12", "design")], commentsGate: fakeGate({ ok: true }).gate }; // prettier-ignore
+  const q = ask({ issue: 12, question: "Add the CLAUDE.md change to issue #12, in its contract?" }).q; // prettier-ignore
+  assert.equal(await refuseQuestion(q, deps), undefined);
+});
+
 test("an inferred issue that changes during the GitHub read (A closes, B is the sole open one): refused, ask again", async () => {
   const { q, logged } = ask();
   const boards = [[flow("165", "design")], [flow("166", "design")]];

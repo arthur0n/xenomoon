@@ -4,17 +4,22 @@
 // KEEP_REQUESTS requests each), so a resumed chat still has them. A card answer or a text the page
 // makes is no user_input and is never kept. Only this module writes the file: an agent's edit of it
 // is refused (ui/lib/project-paths.js STATE_NAMES). The tasks tool's routes are taken only for a
-// request found here (routeCheck).
-import { mkdirSync, readFileSync } from "node:fs";
+// request found here (routeCheck). A typed turn that asks to open an issue is kept apart, under
+// `asks`, with its own limit (#331): `issuekit new --owner-said` reads it (ui/lib/owner-asks.js).
+import { mkdirSync } from "node:fs";
 import path from "node:path";
 import { writeAtomic } from "../../lib/install-config.js";
 import { issueLabel, parseIssueRef } from "../../lib/issue-ref.js";
 import { projectOwnerRequestsFile } from "../../lib/project-paths.js";
+import { KEEP_ASKS, readOwnerPart, textsHolding } from "../../lib/owner-asks.js";
+import { asksToOpenIssue } from "../../lib/setup-files.js";
 import { PROJECT_DIR } from "./config.js";
 
-/** One kept request: when it was typed and its words. @typedef {{ at: string, text: string }} OwnerRequest */
-/** What these functions need of a live session: its SDK id and its kept requests (a LiveSession fits).
- * @typedef {{ id?: string | null, ownerRequests?: OwnerRequest[] }} RequestsHolder */
+/** One kept request: when it was typed and its words. @typedef {import("../../lib/owner-asks.js").OwnerRequest} OwnerRequest */
+/** @typedef {import("../../lib/owner-asks.js").OwnerPart} OwnerPart */
+/** What these functions need of a live session: its SDK id, its kept requests and its texts that
+ * ask to open an issue (#331) (a LiveSession fits).
+ * @typedef {{ id?: string | null, ownerRequests?: OwnerRequest[], ownerAsks?: OwnerRequest[] }} RequestsHolder */
 
 export const KEEP_SESSIONS = 50;
 export const KEEP_REQUESTS = 20;
@@ -42,36 +47,11 @@ export const saysBug = (text) => saysRoute("bug", text);
 const saysAnyRoute = (text) =>
   Object.keys(ROUTE_WORDS).some((r) => saysRoute(/** @type {RouteName} */ (r), text));
 
-/** One saved request, or null when it is not one. @param {unknown} v @returns {OwnerRequest | null} */
-function requestFrom(v) {
-  const r = /** @type {Partial<OwnerRequest> | null} */ (v);
-  return r && typeof r.at === "string" && typeof r.text === "string"
-    ? { at: r.at, text: r.text }
-    : null;
-}
-
-/** Every saved session, oldest first; none when the file is missing or bad.
- * @param {string} dir @returns {Map<string, OwnerRequest[]>} */
-function readAll(dir) {
-  try {
-    const raw = /** @type {unknown} */ (
-      JSON.parse(readFileSync(projectOwnerRequestsFile(dir), "utf8"))
-    );
-    const sessions = /** @type {{ sessions?: unknown } | null} */ (raw)?.sessions;
-    if (!sessions || typeof sessions !== "object" || Array.isArray(sessions)) return new Map();
-    return new Map(
-      Object.entries(sessions).map(([id, list]) => [
-        id,
-        (Array.isArray(list) ? list : [])
-          .map(requestFrom)
-          .filter((r) => r !== null)
-          .slice(-KEEP_REQUESTS),
-      ]),
-    );
-  } catch {
-    return new Map();
-  }
-}
+/** Every saved session of `part`, oldest first; none when the file is missing or bad. `sessions`:
+ * the route requests; `asks`: the texts that ask to open an issue (#331), kept apart so neither
+ * pushes out the other. @param {string} dir @param {OwnerPart} [part] @returns {Map<string, OwnerRequest[]>} */
+const readAll = (dir, part = "sessions") =>
+  readOwnerPart(dir, part, part === "asks" ? KEEP_ASKS : KEEP_REQUESTS);
 
 /** The saved requests of SDK session `id`; none for no id, no entry or a bad file.
  * @param {string | null} id @param {string} [dir] @returns {OwnerRequest[]} */
@@ -79,53 +59,60 @@ export function readOwnerRequests(id, dir = PROJECT_DIR) {
   return (id ? readAll(dir).get(id) : undefined) ?? [];
 }
 
-/** Save `list` under `id` as the newest entry; only the newest KEEP_SESSIONS stay.
- * @param {string} id @param {OwnerRequest[]} list @param {string} dir @returns {boolean} */
-function saveRequests(id, list, dir) {
-  const all = readAll(dir);
-  all.delete(id);
-  all.set(id, list.slice(-KEEP_REQUESTS));
-  const kept = [...all].slice(-KEEP_SESSIONS);
+/** The saved texts of SDK session `id` that ask to open an issue (#331): a resumed chat keeps
+ * them, so its next ask is added to them, never written over them.
+ * @param {string | null} id @param {string} [dir] @returns {OwnerRequest[]} */
+export function readOwnerAsks(id, dir = PROJECT_DIR) {
+  return (id ? readAll(dir, "asks").get(id) : undefined) ?? [];
+}
+
+/** Save `list` under `id` in `part` as the newest entry; only the newest KEEP_SESSIONS stay. The
+ * other part is written back as it was. @param {string} id @param {OwnerRequest[]} list
+ * @param {string} dir @param {OwnerPart} [part] @returns {boolean} */
+function saveRequests(id, list, dir, part = "sessions") {
+  const all = { sessions: readAll(dir, "sessions"), asks: readAll(dir, "asks") };
+  const mine = all[part];
+  mine.delete(id);
+  mine.set(id, list.slice(part === "asks" ? -KEEP_ASKS : -KEEP_REQUESTS));
+  const kept = (/** @type {Map<string, OwnerRequest[]>} */ m) =>
+    Object.fromEntries([...m].slice(-KEEP_SESSIONS));
   try {
     const file = projectOwnerRequestsFile(dir);
     mkdirSync(path.dirname(file), { recursive: true });
-    const text = JSON.stringify({ sessions: Object.fromEntries(kept) }, null, 2) + "\n";
+    const text =
+      JSON.stringify({ sessions: kept(all.sessions), asks: kept(all.asks) }, null, 2) + "\n";
     return "ok" in writeAtomic(file, text);
   } catch {
     return false;
   }
 }
 
-/** The owner's typed turn (user_input): kept when it says a route's word (ROUTE_WORDS), and saved
- * when the session has an id. @param {RequestsHolder} holder @param {unknown} text
+/** The owner's typed turn (user_input): kept when it says a route's word (ROUTE_WORDS), and apart
+ * when it asks to open an issue (#331, `ownerAsks`); saved when the session has an id.
+ * @param {RequestsHolder} holder @param {unknown} text
  * @param {string} [now] @param {string} [dir] */
 export function noteOwnerText(holder, text, now = new Date().toISOString(), dir = PROJECT_DIR) {
+  if (asksToOpenIssue(text)) {
+    const asks = [...(holder.ownerAsks ?? []), { at: now, text: String(text) }];
+    holder.ownerAsks = asks.slice(-KEEP_ASKS);
+    if (holder.id) saveRequests(holder.id, holder.ownerAsks, dir, "asks");
+  }
   if (!saysAnyRoute(text)) return;
   const list = [...(holder.ownerRequests ?? []), { at: now, text: String(text) }];
   holder.ownerRequests = list.slice(-KEEP_REQUESTS);
   if (holder.id) saveRequests(holder.id, holder.ownerRequests, dir);
 }
 
-/** Save the session's requests under its id once the SDK names it (connection.js onSessionId), so
- * a request typed before that is kept under this session's own id. @param {RequestsHolder} holder
- * @param {string} [dir] */
+/** Save the session's requests and asks under its id once the SDK names it (connection.js
+ * onSessionId), so a text typed before that is kept under this session's own id.
+ * @param {RequestsHolder} holder @param {string} [dir] */
 export function saveRequestsOnId(holder, dir = PROJECT_DIR) {
   if (holder.id && holder.ownerRequests?.length) saveRequests(holder.id, holder.ownerRequests, dir);
+  if (holder.id && holder.ownerAsks?.length) saveRequests(holder.id, holder.ownerAsks, dir, "asks");
 }
 
-/** Spaces folded, for a word-for-word compare. @param {string} s */
-const flat = (s) => s.replace(/\s+/g, " ").trim().toLowerCase();
-
-/** The owner's typed texts that hold `request` word for word (spaces folded), at word borders: a
- * request "bug" is not in "debugger" (#324).
- * @param {unknown} request @param {OwnerRequest[]} requests @returns {OwnerRequest[]} */
-function typedHolding(request, requests) {
-  const words = typeof request === "string" ? flat(request) : "";
-  if (!words) return [];
-  const esc = words.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const re = new RegExp(`(?<![\\p{L}\\p{N}_])${esc}(?![\\p{L}\\p{N}_])`, "u");
-  return requests.filter((r) => re.test(flat(r.text)));
-}
+/** The owner's typed texts that hold `request` word for word (ui/lib/owner-asks.js textsHolding). */
+const typedHolding = textsHolding;
 
 /** The route a request for issue `issue` takes (#324): `asked`, except that small wins when one of
  * the owner's typed texts that hold the request AND are about this issue (forIssue: it names it, or

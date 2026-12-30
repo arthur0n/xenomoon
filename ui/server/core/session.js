@@ -40,7 +40,7 @@ import { countPushes, makeTurnEnd } from "./turn-end.js";
 import { restoreOtherAtEnd } from "./restore-other.js";
 import { armUnlessHeld, dropLoops } from "./autonomous-holder.js";
 import { readOwnerRules } from "./owner-rules.js";
-import { readOwnerRequests } from "./owner-requests.js";
+import { readOwnerAsks, readOwnerRequests } from "./owner-requests.js";
 import { readChat, scheduleChatSave } from "./chat-store.js";
 import { sdkModel } from "../../lib/sdk-model.js";
 
@@ -484,6 +484,7 @@ export function startSession(
     textWait: { sent: false, line: "" }, // a wait written only in chat (turn-end.text-wait.js, #153)
     ownerRules: readOwnerRules(resumeId), // a resumed session's saved switches; a new one: both off (#222)
     ownerRequests: readOwnerRequests(resumeId), // a resumed chat keeps the owner's bug requests (#319)
+    ownerAsks: readOwnerAsks(resumeId), // and his texts that ask to open an issue (#331)
   };
   self.ls = ls;
   if (ws) ownerTabs.set(ls, tab);

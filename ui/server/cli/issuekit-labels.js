@@ -166,14 +166,20 @@ function createLabel(repo, spec, ghFn = gh) {
  * only when a name is on the list; one create per missing label; an existing label (any case) is
  * not touched. In that same read, a name neither on the list nor on the repo is refused by name
  * before anything is created; with no listed name, GitHub refuses an unknown one by name.
- * Throws when the labels cannot be read, a name is unknown, or a label cannot be created.
- * @param {string} repo @param {string[]} names @param {typeof gh} [ghFn] @returns {string[]} created
+ * Throws only for an unknown name. When the labels cannot be read (500 or more included) or a
+ * create fails ("already exists" when two filings run at once), `warn` gets the reason and the
+ * filing goes on: GitHub decides on the label, as before #332.
+ * @param {string} repo @param {string[]} names @param {typeof gh} [ghFn]
+ * @param {(line: string) => void} [warn] @returns {string[]} created
  */
-export function ensureLabels(repo, names, ghFn = gh) {
+export function ensureLabels(repo, names, ghFn = gh, warn = console.error) {
   const specs = FRAMEWORK_LABELS.filter((s) => names.includes(s.name));
   if (!specs.length) return [];
   const read = listLabels(repo, ghFn);
-  if (!read.labels) throw new Error(read.err, { cause: read.cause });
+  if (!read.labels) {
+    warn(`${read.err.replace(/\.$/, "")}. No label was created; GitHub decides on the labels.`);
+    return [];
+  }
   // An unknown name is refused before anything is created: a filing GitHub would refuse leaves
   // no new label behind.
   const have = new Set([...read.labels.keys()].map((k) => k.toLowerCase()));
@@ -185,8 +191,8 @@ export function ensureLabels(repo, names, ghFn = gh) {
   const created = [];
   for (const spec of diffLabels(read.labels, specs).missing) {
     const err = createLabel(repo, spec, ghFn);
-    if (err !== null) throw new Error(`could not create the label ${spec.name} on ${repo}: ${err}`);
-    created.push(spec.name);
+    if (err === null) created.push(spec.name);
+    else warn(`could not create the label ${spec.name} on ${repo} (${err}); GitHub decides on it.`); // prettier-ignore
   }
   return created;
 }

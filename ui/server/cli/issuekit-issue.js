@@ -25,8 +25,9 @@ import { ownerSaidCheck } from "../../lib/owner-asks.js";
 /** @typedef {import("./issuekit-lib.js").Flags} Flags */
 /** @typedef {import("./issuekit-record.js").GhFn} GhFn */
 /** `env`: the variables a project session sets (XENOMOON_PROJECT_SESSION, XENOMOON_PROJECT_DIR) and
- * the chat's id (CLAUDE_CODE_SESSION_ID); default process.env.
- * @typedef {{ gh?: GhFn, cwd?: string, log?: (line: string) => void,
+ * the chat's id (CLAUDE_CODE_SESSION_ID); default process.env. `warn`: a reason the work goes on
+ * despite (a label that could not be prepared, #332); default console.error.
+ * @typedef {{ gh?: GhFn, cwd?: string, log?: (line: string) => void, warn?: (line: string) => void,
  *   readInput?: (source: string) => string, exit?: (code: number) => void,
  *   env?: Record<string, string | undefined> }} IssueDeps */
 
@@ -135,12 +136,15 @@ const labelList = (v) =>
     .map((l) => l.trim())
     .filter(Boolean);
 
-/** Create the missing framework labels of `labels` in `repo` (#332); a failure is refused with
- * the verb and `nothing`. @param {string} repo @param {string[]} labels @param {GhFn} gh
- * @param {string} verb @param {string} nothing */
-function labelsReady(repo, labels, gh, verb, nothing) {
+/** Create the missing framework labels of `labels` in `repo` (#332). An unknown label is refused
+ * with the verb and `nothing`; a read or create that fails is printed with `warn` and the verb
+ * goes on (GitHub decides). @param {string} repo @param {string[]} labels @param {GhFn} gh
+ * @param {string} verb @param {string} nothing @param {(line: string) => void} warn */
+function labelsReady(repo, labels, gh, verb, nothing, warn) {
   try {
-    ensureLabels(repo, labels, /** @type {typeof realGh} */ (gh));
+    ensureLabels(repo, labels, /** @type {typeof realGh} */ (gh), (l) => {
+      warn(`${verb}: ${l}`);
+    });
   } catch (e) {
     throw new Error(`${verb}: ${/** @type {Error} */ (e).message}. ${nothing}`, { cause: e });
   }
@@ -194,7 +198,7 @@ export function cmdNew(pos, flags, deps = {}) {
   }
   const args = issueCreateArgs(repo, title);
   const labels = labelList(str(flags.label));
-  labelsReady(repo, labels, gh, "new", "Nothing was created.");
+  labelsReady(repo, labels, gh, "new", "Nothing was created.", deps.warn ?? console.error);
   for (const l of labels) args.push("--label", l);
   const r = gh(args, { input: body });
   if (owner) log(`The owner asked for it: "${owner}"`);
@@ -226,7 +230,7 @@ export function cmdPatch(num, flags, deps = {}) {
   for (const l of labelList(str(flags["remove-label"]))) args.push("--remove-label", l);
   if (args.length === 5)
     throw new Error("patch needs at least one of --title --add-label --remove-label");
-  labelsReady(repo, adds, gh, "patch", "Nothing was changed.");
+  labelsReady(repo, adds, gh, "patch", "Nothing was changed.", deps.warn ?? console.error);
   gh(args);
   log(`patched ✓ #${num}`);
 }

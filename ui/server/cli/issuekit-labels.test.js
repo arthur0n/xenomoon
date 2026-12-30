@@ -44,13 +44,34 @@ test("ensureLabels: creates only the missing listed labels, in that repo; existi
   );
 });
 
-test("ensureLabels: no listed name, no gh call; an unreadable inventory throws, never 'none'", () => {
+test("ensureLabels: no listed name, no gh call; an unreadable inventory is said once, nothing created, no throw", () => {
   const quiet = labelRepo([]);
   assert.deepEqual(ensureLabels("o/r", ["feedbck", "area:x"], quiet.gh), []);
   assert.equal(quiet.calls.length, 0);
   const broken = labelRepo(null);
-  assert.throws(() => ensureLabels("o/r", ["feedback"], broken.gh), /cannot read o\/r's labels \(boom\)/); // prettier-ignore
+  /** @type {string[]} */
+  const warned = [];
+  assert.deepEqual(
+    ensureLabels("o/r", ["feedback"], broken.gh, (l) => warned.push(l)),
+    [],
+  );
+  assert.equal(warned.length, 1);
+  assert.match(warned[0] ?? "", /^cannot read o\/r's labels \(boom\).*No label was created; GitHub decides/); // prettier-ignore
   assert.equal(broken.calls.length, 1, "nothing created after a failed read");
+});
+
+test("ensureLabels: a create that fails is said per label and the rest go on; no throw", () => {
+  /** @type {string[]} */
+  const warned = [];
+  /** @param {string[]} args */
+  const gh = (args) =>
+    args[1] === "list"
+      ? { status: 0, out: "[]", err: "" }
+      : args[2] === "feedback"
+        ? { status: 1, out: "", err: "already exists" }
+        : { status: 0, out: "", err: "" };
+  assert.deepEqual(ensureLabels("o/r", ["feedback", "design"], gh, (l) => warned.push(l)), ["design"]); // prettier-ignore
+  assert.deepEqual(warned, ["could not create the label feedback on o/r (already exists); GitHub decides on it."]); // prettier-ignore
 });
 
 test("ensureLabels: a listed name with an unknown one is refused by name, in the one read, before any create", () => {

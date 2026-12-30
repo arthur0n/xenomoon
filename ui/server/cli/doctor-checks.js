@@ -21,7 +21,7 @@ import { AGENT_REGISTRY } from "../agents/registry.js";
 import { hermesWarnings } from "../integrations/hermes/hermes-check.js";
 import { ensureDomainLibrary } from "../features/promotions/ensure-library.js";
 import { readPromotions, approvedPending } from "../features/promotions/promotions-store.js";
-import { isPlainName, locate, PROMOTE_KINDS } from "../features/promotions/promote-run.js";
+import { canApply } from "../features/promotions/promote-run.lesson.js";
 import { registerInstall, readRegistry } from "./install-registry.js";
 import { listeningServers, orphans, report } from "./orphan-servers.js";
 import { hooksOffWarning } from "./install-main-guard.js";
@@ -55,24 +55,21 @@ function resolveCommand(name) {
   }
 }
 
-/** The approved-lesson counts; an approved entry applies only when its source exists and its
- * target is not core yet. */
+/** The approved-lesson counts; an approved entry is appliable by promote's own rule. */
 function promotions() {
   const requested = readPromotions().filter((p) => p.status === "requested").length;
   const approved = approvedPending();
-  const appliable = approved.filter((p) => {
-    if (PROMOTE_KINDS.has(p.kind) && !isPlainName(p.name)) return false;
-    const loc = locate(p.kind, p.name, PROJECT_DIR);
-    return loc !== null && existsSync(loc.src) && !existsSync(loc.dst);
-  }).length;
+  const appliable = approved.filter((p) => canApply(p, PROJECT_DIR)).length;
   return { requested, approved: approved.length, appliable };
 }
 
-/** The project's GitHub account (its settings' github.user), or why it cannot be read.
- * @param {string} dir @returns {{ user: string | null } | { error: string }} */
+/** The project's GitHub account (its settings' github.user) and its separate issue tracker
+ * (github.issuesRepo), or why they cannot be read.
+ * @param {string} dir @returns {{ user: string | null, issuesRepo: string | null } | { error: string }} */
 function githubAccount(dir) {
   try {
-    return { user: readGithubSettings(dir)?.user ?? null };
+    const github = readGithubSettings(dir);
+    return { user: github?.user ?? null, issuesRepo: github?.issuesRepo ?? null };
   } catch (e) {
     return { error: e instanceof Error ? e.message : String(e) };
   }

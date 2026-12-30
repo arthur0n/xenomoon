@@ -58,17 +58,24 @@ export const isOtherCopy = (resolved, ownCopies) =>
 
 /** @typedef {{ issuekit: string, shipped: boolean, resolved: string | null, stale: boolean,
  *   config: string | null, projectDir: string, workspaceTop: boolean, configError?: string | null,
- *   repos?: RepoFact[], listError?: string }} IssuekitFacts */
+ *   repos?: RepoFact[], listError?: string, issuesRepo?: string | null }} IssuekitFacts
+ * issuesRepo: the project's separate issue tracker (settings `github.issuesRepo`); issue verbs
+ * go there from the settings alone, so no `.issuekit.json` is needed in a code repo. */
 
-/** The repos part of a top folder's line. @param {RepoFact[]} repos @param {string} issuekit */
-function reposText(repos, issuekit) {
+/** The repos part of a top folder's line; no init advice when the issues live in a separate
+ * tracker. @param {RepoFact[]} repos @param {string} issuekit @param {string | null} issuesRepo */
+function reposText(repos, issuekit, issuesRepo) {
   const parts = repos.map(
     (r) =>
     r.error ? `${r.path}: .issuekit.json is broken (${r.error})` : r.bound ? `${r.path} bound` : `${r.path} has no .issuekit.json`, // prettier-ignore
   );
-  const unbound = repos.filter((r) => !r.bound && !r.error);
+  const unbound = issuesRepo ? [] : repos.filter((r) => !r.bound && !r.error);
   return `: ${parts.join(", ")}${unbound.length ? ` — run \`node ${shq(issuekit)} init\` in ${unbound.map((r) => r.path).join(", ")}` : ""}`; // prettier-ignore
 }
+
+/** The part of the line that names the separate tracker. @param {string | null} issuesRepo */
+const trackerText = (issuesRepo) =>
+  issuesRepo ? `; issues live in ${issuesRepo} (github.issuesRepo), where issue verbs go` : "";
 
 /** The doctor row for issuekit. A missing or other binary wins; then a broken repo list; then the
  * top folder of a project with several repos, which needs no init (an init there pins no repo and
@@ -85,18 +92,22 @@ export function issuekitRow(f) {
     return { ok: false, hard: false, label: `issuekit on PATH resolves to ${resolved}, NOT this framework's ${issuekit} — that copy may lack this version's verbs. Agents run the shipped copy by name, so this is informational: anything running \`issuekit …\` by hand should use \`node ${shq(issuekit)}\`. (\`npm link\` would capture the machine-wide bin for this install and change what every other install runs — \`xenomoon list\` shows who owns it. Do that only if you mean to.)` }; // prettier-ignore
   if (f.listError)
     return { ok: false, hard: false, label: `issuekit: the repo list .xenomoon/workspace.json is broken (${f.listError})` }; // prettier-ignore
+  const issuesRepo = f.issuesRepo ?? null;
+  const tracker = trackerText(issuesRepo);
   if (workspaceTop) {
     const repos = f.repos ?? [];
     return {
-      ok: repos.every((r) => r.bound),
+      ok: repos.every((r) => r.bound || (Boolean(issuesRepo) && !r.error)),
       hard: false,
-      label: `issuekit shipped (top folder of a project with several repos: the top folder needs no init; each repo is set up on its own${onPath})${repos.length ? reposText(repos, issuekit) : ""}`, // prettier-ignore
+      label: `issuekit shipped (top folder of a project with several repos: the top folder needs no init; each repo is set up on its own${onPath}${tracker})${repos.length ? reposText(repos, issuekit, issuesRepo) : ""}`, // prettier-ignore
     };
   }
   if (config && f.configError)
     return { ok: false, hard: false, label: `issuekit: ${path.relative(projectDir, config)} is broken (${f.configError})` }; // prettier-ignore
   if (config)
-    return { ok: true, hard: false, label: `issuekit ready (${path.relative(projectDir, config)} bound${onPath})` }; // prettier-ignore
+    return { ok: true, hard: false, label: `issuekit ready (${path.relative(projectDir, config)} bound${onPath}${tracker})` }; // prettier-ignore
+  if (issuesRepo)
+    return { ok: true, hard: false, label: `issuekit ready (no .issuekit.json needed${onPath}${tracker}; code verbs use this checkout's remote)` }; // prettier-ignore
   // By the shipped path: a bare `issuekit` here may be another copy, and a DIFFERENT version
   // writing this project's .issuekit.json is how the binding ends up in a shape this framework
   // does not read.

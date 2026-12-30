@@ -14,9 +14,15 @@ export const READ_ONLY_FLAG = "--read-only";
  * `--read-only` and `--read-only=true` ask for a run that writes nothing; any other argument
  * that looks like it (`--read-only=false`, `--readonly`, `--read_only`) is refused before
  * anything is resolved or written, so a typo never becomes a writing run.
- * @param {string[]} argv @returns {{ readOnly: boolean } | { refuse: string }} */
-export function readOnlyFlag(argv) {
-  let readOnly = false;
+ * `npm run doctor <folder> --read-only` without `--` does not hand the word on: npm keeps it and
+ * sets `npm_config_read_only` (npm 11), so that variable counts as the option too.
+ * @param {string[]} argv @param {Record<string, string | undefined>} [env]
+ * @returns {{ readOnly: boolean } | { refuse: string }} */
+export function readOnlyFlag(argv, env = process.env) {
+  const npmFlag = env["npm_config_read_only"];
+  if (npmFlag !== undefined && npmFlag !== "" && npmFlag !== "true")
+    return { refuse: `doctor: "--read-only=${npmFlag}" is not an option — write ${READ_ONLY_FLAG} for a run that writes nothing. Nothing was checked.` }; // prettier-ignore
+  let readOnly = npmFlag === "true";
   for (const a of argv) {
     if (a === READ_ONLY_FLAG || a === `${READ_ONLY_FLAG}=true`) readOnly = true;
     else if (/^--read[-_]?only/i.test(a))

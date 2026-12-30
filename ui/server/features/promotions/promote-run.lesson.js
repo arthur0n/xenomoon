@@ -7,7 +7,8 @@ import { FRAMEWORK_DIR } from "../../core/config.js";
 import { resolveProjectDomain } from "../../core/project-domain.js";
 import { prepareLesson, projectTermsOf } from "./promote-lesson.js";
 import { publishLesson } from "./promote-lesson.publish.js";
-import { promoteOne } from "./promote-run.js";
+import { existsSync } from "node:fs";
+import { isPlainName, locate, promoteOne, PROMOTE_KINDS } from "./promote-run.js";
 import { markFailed, markPromoted, readPromotions } from "./promotions-store.js";
 
 /** @typedef {import("../../../lib/types.js").Promotion} Promotion */
@@ -58,6 +59,24 @@ function runLesson(name, projectDir, { frameworkDir = FRAMEWORK_DIR, publish = p
     pr: published.url,
     lesson: { relPath: lesson.relPath, source: lesson.source, packSha256 },
   };
+}
+
+/** Whether runApproved can apply this approved row now, read only: a lesson whose record
+ * prepares, or a plugin move of a known kind and one plain name whose source exists and whose
+ * target is not core yet. The one rule for promote and the health check (#343).
+ * @param {Pick<Promotion, "kind" | "name">} entry @param {string} projectDir
+ * @param {string} [frameworkDir] @returns {boolean} */
+export function canApply(entry, projectDir, frameworkDir = FRAMEWORK_DIR) {
+  if (entry.kind === "library") {
+    try {
+      return prepareProjectLesson(projectDir, entry.name, frameworkDir).ok;
+    } catch {
+      return false; // a record that cannot be read (a folder, no access): promote cannot apply it
+    }
+  }
+  if (!PROMOTE_KINDS.has(entry.kind) || !isPlainName(entry.name)) return false;
+  const { src, dst } = locate(entry.kind, entry.name, projectDir);
+  return existsSync(src) && !existsSync(dst);
 }
 
 /** Run one approved row and record the outcome in the store. A lesson that fails stays approved

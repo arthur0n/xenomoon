@@ -104,3 +104,20 @@ test("a top folder names each repo found or not, and a broken repo file or repo 
   assert.equal(badConfig.ok, false);
   assert.match(badConfig.label, /\.issuekit\.json is broken \(bad JSON\)/);
 });
+
+test("a project whose issues live in a separate tracker (github.issuesRepo) is never told to run init in the code repo", () => {
+  const one = issuekitRow({ ...BASE, issuesRepo: "acme/z" });
+  assert.equal(one.ok, true, one.label);
+  assert.match(one.label, /issues live in acme\/z/);
+  assert.doesNotMatch(one.label, /init/);
+  const repos = [
+    { path: "x", bound: true },
+    { path: "y", bound: false },
+  ];
+  const top = issuekitRow({ ...BASE, workspaceTop: true, repos, issuesRepo: "acme/z" });
+  assert.equal(top.ok, true, top.label);
+  assert.match(top.label, /issues live in acme\/z/);
+  assert.doesNotMatch(top.label, /run .*init/);
+  const bound = issuekitRow({ ...BASE, config: "/p/alpha/.issuekit.json", issuesRepo: "acme/z" });
+  assert.match(bound.label, /\.issuekit\.json bound; issues live in acme\/z/);
+});

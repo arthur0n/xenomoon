@@ -130,8 +130,8 @@ export function promotionsLine({ requested, appliable, dead, projectDir }) {
     `  ⇧ promotions: ${requested} awaiting a decision, ${appliable} approved+appliable` +
     (appliable ? ` — run \`npm run promote -- --pending ${shq(projectDir)}\` to apply` : "") +
     (dead
-      ? `; ${dead} approved but cannot be applied (source gone, target already core, or a name that is not one plain name) — ` +
-        "re-route the content via the learn-routing skill"
+      ? `; ${dead} approved but cannot be applied (source gone, target already core, a name that is not one plain name, ` +
+        "or a lesson whose record promote refuses) — re-route the content via the learn-routing skill"
       : "") +
     "."
   );

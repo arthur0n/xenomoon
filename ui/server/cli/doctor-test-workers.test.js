@@ -3,7 +3,7 @@
 // never blocks. Temp projects only; the file list is given, except in the git cases.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import path from "node:path";
 import { testTempDir } from "../../lib/test-temp-dir.js";
@@ -122,7 +122,154 @@ test("a file: a conditional, computed or borrowed limit and several projects are
   assert.match(why(vitest(`maxWorkers: workers`)), /computed/);
   assert.match(why(vitest(`projects: ["a", "b"]`)), /several projects inside/);
   assert.match(why(`export default mergeConfig(base, defineConfig({ test: {} }));`), /another file/); // prettier-ignore
-  assert.match(String(/** @type {{ why?: string }} */ (jestConfigLimit(`module.exports = { projects: ["a"] };`)).why), /several projects/); // prettier-ignore
+});
+
+test("projects inside: a top limit holds for plain entries, none anywhere warns, an entry that decides is could-not-check", () => {
+  const n = (/** @type {import("./doctor-test-workers.config.js").Limit} */ l) => (l.kind === "value" ? l.n : l.kind); // prettier-ignore
+  assert.equal(n(jestConfigLimit(`module.exports = { maxWorkers: 4, projects: [{ displayName: "a", maxWorkers: 9 }, "pkg/b"] };`)), 4); // prettier-ignore
+  assert.equal(
+    n(jestConfigLimit(`module.exports = { projects: [{ displayName: "a" }] };`)),
+    "none",
+  );
+  const inline = `projects: [{ test: { name: "a" } }, defineProject({ test: { name: "b" } })]`;
+  assert.equal(n(vitestConfigLimit(vitest(`maxWorkers: 4, ${inline}`), 4)), 4);
+  assert.equal(n(vitestConfigLimit(vitest(inline), 4)), "none");
+  const own = vitestConfigLimit(
+    vitest(`maxWorkers: 4, projects: [{ test: { maxWorkers: 9 } }]`),
+    4,
+  );
+  assert.match(String(/** @type {{ why?: string }} */ (own).why), /several projects inside: an entry sets its own limit/); // prettier-ignore
+  const found = findings("tw-projects-", {
+    "package.json": JSON.stringify({ scripts: { test: "vitest run" } }),
+    "vitest.config.js": vitest(inline),
+  });
+  assert.deepEqual(found, { uncapped: ["vitest.config.js"], unknown: [] });
+});
+
+test("a jest or vitest bin file started by node is read as that runner, with its --config", () => {
+  const scripts = {
+    a: "node --env-file=.env.test ./node_modules/jest/bin/jest.js --config cfg/j.cjs",
+    b: "node ./node_modules/vitest/vitest.mjs run --config cfg/v.js",
+  };
+  const found = findings("tw-bin-", {
+    "package.json": JSON.stringify({ scripts }),
+    "cfg/j.cjs": `module.exports = { maxWorkers: "50%" };`,
+    "cfg/v.js": vitest("maxWorkers: 9"),
+  });
+  assert.deepEqual(found, { uncapped: ["cfg/j.cjs", "cfg/v.js"], unknown: [] });
+});
+
+test("a command that changes folder: a literal folder of the repo is read there, any other is could-not-check", () => {
+  const scripts = {
+    t: "cd api && npx vitest run",
+    w: "cd web && vitest run",
+    u: "cd $DIR && vitest run",
+    v: "cd ../.. && vitest run",
+  };
+  const found = findings("tw-cd-", {
+    "package.json": JSON.stringify({ scripts }),
+    "api/package.json": "{}",
+    "api/vitest.config.js": CAP,
+    "web/vitest.config.js": NO_CAP,
+  });
+  assert.deepEqual(found.uncapped, ["web/vitest.config.js"]);
+  assert.deepEqual(found.unknown, [
+    'package.json script "u" (the command changes folder first (to $DIR))',
+    'package.json script "v" (the command changes folder first (to ../.., outside the repo))',
+  ]);
+});
+
+test("a test script that names another test script is read through it; a program file alone is could-not-check", () => {
+  const scripts = {
+    test: "node ui/server/cli/run-checks.js test:run",
+    "test:run": "env -u X node --import ./loader.js --test $(node scripts/test-concurrency.js) $(find ui -name '*.test.js') && node ui/a.check.js", // prettier-ignore
+    "test:onboarding": "node ui/server/cli/run-checks.js test:onboarding:run",
+    "test:onboarding:run": "node ui/onboarding.check.js",
+  };
+  const found = findings("tw-names-", { "package.json": JSON.stringify({ scripts }) });
+  assert.deepEqual(found, {
+    uncapped: [],
+    unknown: [
+      'package.json script "test:onboarding" (it starts test:onboarding:run: a program file starts the tests)', // prettier-ignore
+      'package.json script "test:onboarding:run" (a program file starts the tests)',
+    ],
+  });
+});
+
+test("test scripts that name each other in a circle, with no runner, are could-not-check", () => {
+  const scripts = { test: "node runner.js test:other", "test:other": "node runner.js test" };
+  const found = findings("tw-circle-", { "package.json": JSON.stringify({ scripts }) });
+  assert.deepEqual(found.unknown, [
+    'package.json script "test" (the test scripts call each other in a circle (test → test:other → test))', // prettier-ignore
+    'package.json script "test:other" (the test scripts call each other in a circle (test:other → test → test:other))', // prettier-ignore
+  ]);
+});
+
+test("projects inside: a spread or a computed value in an entry, also nested, is could-not-check under a top limit", () => {
+  const why = (/** @type {string} */ entry) =>
+    String(/** @type {{ why?: string }} */ (vitestConfigLimit(vitest(`maxWorkers: 4, projects: [${entry}]`), 4)).why); // prettier-ignore
+  assert.match(why(`{ test: { ...limits } }`), /an entry has a spread inside/);
+  assert.match(why(`{ test: { pool: { deep: { ...more } } } }`), /an entry has a spread inside/);
+  assert.match(why(`{ test: limits }`), /an entry has a value computed in code/);
+  assert.match(why(`defineProject({ test: { name: pick() } })`), /computed in code/);
+});
+
+test("test scripts that call each other through the package manager are followed like a bare name", () => {
+  const scripts = {
+    test: "npm run test:other",
+    "test:other": "npm run test",
+    "test:a": "yarn unit",
+    unit: "vitest run --maxWorkers=2",
+    "test:b": "pnpm run build",
+    build: "vite build",
+  };
+  const found = findings("tw-pmcircle-", { "package.json": JSON.stringify({ scripts }) });
+  assert.deepEqual(found.unknown, [
+    'package.json script "test" (the test scripts call each other in a circle (test → test:other → test))', // prettier-ignore
+    'package.json script "test:other" (the test scripts call each other in a circle (test:other → test → test:other))', // prettier-ignore
+    'package.json script "test:b" (it starts build, which runs no test tool)',
+  ]);
+  assert.deepEqual(found.uncapped, []);
+});
+
+test("projects inside: only a plain literal entry is read; a parenthesised value, a shorthand or a template with ${ is could-not-check", () => {
+  const why = (/** @type {string} */ entry) =>
+    String(/** @type {{ why?: string }} */ (vitestConfigLimit(vitest(`maxWorkers: 4, projects: [${entry}]`), 4)).why); // prettier-ignore
+  assert.match(why(`{ test: (limits) }`), /an entry has a value computed in code/);
+  assert.match(why(`{ test: { limits } }`), /an entry has a value computed in code/);
+  assert.match(why("{ test: { name: `a-${x}` } }"), /an entry has a value computed in code/);
+  const plain =
+    "{ test: { name: `a`, include: [\"src/**\", 'x'], retry: -1, ui: false, x: null } }";
+  assert.equal(/** @type {{ n: number }} */ (vitestConfigLimit(vitest(`maxWorkers: 4, projects: [${plain}]`), 4)).n, 4); // prettier-ignore
+});
+
+test("a command that changes folder through a link out of the repo, or into node_modules, is could-not-check", () => {
+  const dir = testTempDir("tw-cdreal-");
+  const outside = testTempDir("tw-cdout-");
+  writeFileSync(path.join(outside, "vitest.config.js"), NO_CAP);
+  symlinkSync(outside, path.join(dir, "out"));
+  const scripts = { a: "cd out && vitest run", b: "cd node_modules/x && vitest run", c: "cd f.txt && vitest run" }; // prettier-ignore
+  const list = project(dir, { "package.json": JSON.stringify({ scripts }), "node_modules/x/vitest.config.js": NO_CAP, "f.txt": "" }); // prettier-ignore
+  const found = testWorkerFindings(dir, { listFiles: () => list });
+  assert.deepEqual(found.unknown, [
+    'package.json script "a" (the command changes folder first (to out, outside the repo))',
+    'package.json script "b" (the command changes folder first (to node_modules/x, inside node_modules))', // prettier-ignore
+    'package.json script "c" (the command changes folder first (to f.txt, which is no folder))',
+  ]);
+  assert.deepEqual(found.uncapped, []);
+});
+
+test("a test script that starts a shell file and names no runner is could-not-check", () => {
+  const scripts = {
+    test: "sh ./scripts/test.sh",
+    "test:e2e": "./run-tests.sh --ci",
+    lint: "./lint.sh",
+  };
+  const found = findings("tw-shell-", { "package.json": JSON.stringify({ scripts }) });
+  assert.deepEqual(found.unknown, [
+    'package.json script "test" (a shell file starts the tests)',
+    'package.json script "test:e2e" (a shell file starts the tests)',
+  ]);
 });
 
 test("Vitest by version: up to 3 the pool option wins over maxWorkers; from 4 it is ignored", () => {
@@ -157,7 +304,7 @@ test("a command: jest options, a missing file, a folder change and a program fil
   assert.deepEqual(found.uncapped, ['package.json script "b"']);
   assert.deepEqual(found.unknown, [
     "nowhere.js (the config file nowhere.js is missing)",
-    'package.json script "d" (the command changes folder first)',
+    'package.json script "d" (the command changes folder first (to sub, which is missing))',
     'package.json script "test" (a program file starts the tests)',
   ]);
   const rows = testWorkersRows(found);

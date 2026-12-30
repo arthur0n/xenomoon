@@ -2,7 +2,7 @@
 // doctor-checks.js passes the resolved config (ctx) and the real outside reads and writes (deps);
 // a test passes its own. With `readOnly` no write function is called: a check that would write
 // says "could not check" and why.
-import { existsSync, readdirSync, readFileSync, realpathSync } from "node:fs";
+import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import path from "node:path";
 import { parseJSON } from "../../lib/json.js";
 import { nodeRow, projectPresentRow } from "./doctor-row.js";
@@ -45,7 +45,8 @@ import {
  * @property {(projectDir: string) => import("./doctor-test-workers.js").Findings} testFindings
  * @property {() => { requested: number, approved: number, appliable: number }} promotions
  * @property {() => string[]} orphanLines
- * @property {(projectDir: string) => { user: string | null } | { error: string }} githubAccount
+ * @property {(projectDir: string) => { user: string | null, issuesRepo?: string | null } | { error: string }} githubAccount
+ *   issuesRepo: the project's separate issue tracker (`github.issuesRepo`), null when none
  * @property {(dir: string) => unknown} loadWorkspace
  */
 
@@ -81,26 +82,97 @@ function capabilityRow(ctx) {
   return { ok: agents + skills > 0, hard: true, label: `plugin capabilities (${agents} agents, ${skills} skills${noPack})` }; // prettier-ignore
 }
 
-/** The engines.node range of a package.json, null when none, "" when unreadable.
- * @param {string} file @returns {string | null} */
-function enginesOf(file) {
+/** @typedef {{ engines?: { node?: string }, workspaces?: string[] | { packages?: string[] } }} Pkg */
+
+/** A package.json, or null when missing or unreadable. @param {string} dir @returns {Pkg | null} */
+function readPkg(dir) {
   try {
-    const pkg = /** @type {{ engines?: { node?: string } }} */ (
-      parseJSON(readFileSync(file, "utf8"))
-    );
-    return pkg.engines?.node ?? null;
+    return /** @type {Pkg} */ (parseJSON(readFileSync(path.join(dir, "package.json"), "utf8")));
   } catch {
     return null;
   }
 }
 
-/** The Node line: the framework's range and each repo's. @param {DoctorCtx} ctx
+/** The engines.node range of a folder's package.json, null when none. @param {string} dir */
+const enginesOf = (dir) => readPkg(dir)?.engines?.node ?? null;
+
+/** The subfolders of `dir`, never node_modules. @param {string} dir @returns {string[]} */
+function subdirs(dir) {
+  try {
+    return readdirSync(dir, { withFileTypes: true })
+      .filter((e) => e.isDirectory() && e.name !== "node_modules")
+      .map((e) => e.name);
+  } catch {
+    return [];
+  }
+}
+
+/** How deep a `dir/**` workspaces entry is followed. */
+const DEEP_LEVELS = 4;
+
+/** Every folder under `rel`, up to `levels` deep (subdirs: a symlinked folder is no directory
+ * entry, so none is followed). @param {string} dir @param {string} rel @param {number} levels
+ * @returns {string[]} */
+function foldersUnder(dir, rel, levels) {
+  if (levels === 0) return [];
+  return subdirs(path.join(dir, rel)).flatMap((n) => {
+    const sub = path.join(rel, n);
+    return [sub, ...foldersUnder(dir, sub, levels - 1)];
+  });
+}
+
+/** Whether every part of `rel` under `dir` is a real folder inside the repo: no `..`, no
+ * node_modules, no symlink (lstat), no read error. @param {string} dir @param {string} rel */
+function ownFolder(dir, rel) {
+  const parts = path
+    .normalize(rel)
+    .split(path.sep)
+    .filter((x) => x && x !== ".");
+  if (parts.some((x) => x === ".." || x === "node_modules")) return false;
+  try {
+    return parts.every((_, i) => lstatSync(path.join(dir, ...parts.slice(0, i + 1))).isDirectory()); // prettier-ignore
+  } catch {
+    return false;
+  }
+}
+
+/** The folders one workspaces entry names: a folder, every folder under `dir/*`, or under
+ * `dir/**` up to DEEP_LEVELS deep; another pattern names none, and so does one that starts
+ * outside the repo's own folders. @param {string} dir @param {string} pattern @returns {string[]} */
+function workspaceFolders(dir, pattern) {
+  const p = pattern.replace(/^\.\//, "").replace(/\/+$/, "");
+  const star = /^(.*)\/(\*{1,2})$/.exec(p);
+  if (star) {
+    const prefix = star[1] ?? "";
+    return ownFolder(dir, prefix) ? foldersUnder(dir, prefix, star[2] === "**" ? DEEP_LEVELS : 1) : []; // prettier-ignore
+  }
+  return /[!*?{[]/.test(p) ? [] : [p];
+}
+
+/** The package folders of one repo whose engines range counts: the repo itself, the workspaces
+ * its package.json lists, and each first-level subfolder with a package.json; never inside
+ * node_modules. @param {string} dir @returns {string[]} relative; "" is the repo itself */
+function packageDirs(dir) {
+  const ws = readPkg(dir)?.workspaces;
+  const patterns = Array.isArray(ws) ? ws : (ws?.packages ?? []);
+  const found = new Set([...subdirs(dir), ...patterns.flatMap((p) => workspaceFolders(dir, p))]);
+  const subs = [...found]
+    .map((d) => path.normalize(d))
+    .filter((d) => ownFolder(dir, d) && existsSync(path.join(dir, d, "package.json")));
+  return ["", ...new Set(subs)];
+}
+
+/** The Node line: the framework's range and each package's of each repo, named by its folder.
+ * @param {DoctorCtx} ctx
  * @param {{ repos: import("./doctor-issuekit.js").RepoFact[] } | { listError: string } | null} ws */
 function nodeLine(ctx, ws) {
-  const repoDirs = ws && "repos" in ws ? ws.repos.map((r) => ({ where: r.path, dir: path.join(ctx.projectDir, r.path) })) : [{ where: "the project", dir: ctx.projectDir }]; // prettier-ignore
+  const repoDirs = ws && "repos" in ws ? ws.repos.map((r) => ({ where: r.path, dir: path.join(ctx.projectDir, r.path) })) : [{ where: "", dir: ctx.projectDir }]; // prettier-ignore
   const ranges = [
-    { where: "the framework", range: enginesOf(path.join(ctx.frameworkDir, "package.json")) },
-    ...repoDirs.map((r) => ({ where: r.where, range: enginesOf(path.join(r.dir, "package.json")) })), // prettier-ignore
+    { where: "the framework", range: enginesOf(ctx.frameworkDir) },
+    ...repoDirs.flatMap(
+      (r) =>
+      packageDirs(r.dir).map((sub) => ({ where: [r.where, sub].filter(Boolean).join("/") || "the project", range: enginesOf(path.join(r.dir, sub)) })), // prettier-ignore
+    ),
   ];
   return nodeRow(ctx.nodeVersion, ranges);
 }
@@ -129,7 +201,9 @@ function issuekitLine(ctx, deps, ws) {
   const resolved = deps.resolveCommand("issuekit");
   const own = [ctx.issuekit, path.join(ctx.frameworkPluginDir, "bin", "issuekit")].map(real).filter((p) => p !== null); // prettier-ignore
   const config = findUp(ctx.projectDir, ".issuekit.json");
+  const account = deps.githubAccount(ctx.projectDir);
   return issuekitRow({
+    issuesRepo: "issuesRepo" in account ? (account.issuesRepo ?? null) : null,
     issuekit: ctx.issuekit,
     shipped,
     resolved,

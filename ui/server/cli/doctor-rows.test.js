@@ -2,7 +2,7 @@
 // says what it looked at. Every outside read and write is injected; temp folders only.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from "node:fs"; // prettier-ignore
 import path from "node:path";
 import { testTempDir } from "../../lib/test-temp-dir.js";
 import { loadWorkspace } from "../../lib/workspace.js";
@@ -45,14 +45,21 @@ test('"?" could not check never fails the check; a hard fail does', () => {
 });
 
 test("the read-only option: --read-only and --read-only=true; any other form is refused", () => {
-  assert.deepEqual(readOnlyFlag(["--read-only"]), { readOnly: true });
-  assert.deepEqual(readOnlyFlag(["x", "--read-only=true"]), { readOnly: true });
-  assert.deepEqual(readOnlyFlag(["--project=a"]), { readOnly: false });
+  assert.deepEqual(readOnlyFlag(["--read-only"], {}), { readOnly: true });
+  assert.deepEqual(readOnlyFlag(["x", "--read-only=true"], {}), { readOnly: true });
+  assert.deepEqual(readOnlyFlag(["--project=a"], {}), { readOnly: false });
   for (const bad of ["--read-only=false", "--read-only=1", "--readonly", "--read_only"]) {
-    const r = readOnlyFlag([bad]);
+    const r = readOnlyFlag([bad], {});
     assert.ok("refuse" in r, bad);
     assert.match(r.refuse, /write --read-only for a run that writes nothing/);
   }
+});
+
+test("the read-only option: `npm run doctor <folder> --read-only` without `--` reaches doctor only as npm_config_read_only, and counts", () => {
+  assert.deepEqual(readOnlyFlag(["/w/alpha-app"], { npm_config_read_only: "true" }), { readOnly: true }); // prettier-ignore
+  assert.deepEqual(readOnlyFlag(["/w/alpha-app"], { npm_config_read_only: "" }), { readOnly: false }); // prettier-ignore
+  const r = readOnlyFlag(["/w/alpha-app"], { npm_config_read_only: "false" });
+  assert.ok("refuse" in r && /write --read-only/.test(r.refuse));
 });
 
 test("project present: the hub's rule, so a project of several repos passes; a broken list says so", () => {
@@ -227,3 +234,69 @@ test("--read-only: no write function is called and no file changes; the removed 
   );
   assert.equal(readFileSync(path.join(root, "alpha-app", ".issuekit.json"), "utf8"), "{}");
 });
+
+test("node: the range of each workspace and first-level subfolder package counts, named by its folder; node_modules never", async () => {
+  const { root, ctx } = fixture();
+  tree(root, {
+    "alpha-app/package.json": JSON.stringify({ engines: { node: ">=24" }, workspaces: ["packages/*"] }), // prettier-ignore
+    "alpha-app/packages/api/package.json": JSON.stringify({ engines: { node: ">=22 <23" } }),
+    "alpha-app/site/package.json": JSON.stringify({ engines: { node: "^20" } }),
+    "alpha-app/node_modules/dep/package.json": JSON.stringify({ engines: { node: "^18" } }),
+    "alpha-app/node_modules/package.json": JSON.stringify({ engines: { node: "^16" } }),
+  });
+  const node = await nodeLineOf(ctx);
+  assert.equal(node?.ok, false, node?.label);
+  assert.match(node?.label ?? "", /does not meet .*packages\/api \(>=22 <23\)/);
+  assert.match(node?.label ?? "", /does not meet .*site \(\^20\)/);
+  assert.doesNotMatch(node?.label ?? "", /\^18|\^16/);
+});
+
+test("node: a `dir/**` workspaces entry finds a package deeper than one level", async () => {
+  const { root, ctx } = fixture();
+  tree(root, {
+    "alpha-app/package.json": JSON.stringify({ engines: { node: ">=24" }, workspaces: ["packages/**"] }), // prettier-ignore
+    "alpha-app/packages/group/api/package.json": JSON.stringify({ engines: { node: "^20" } }),
+    "alpha-app/packages/a/b/c/d/package.json": JSON.stringify({ engines: { node: "^18" } }),
+    "alpha-app/packages/e/f/g/h/i/package.json": JSON.stringify({ engines: { node: "^16" } }),
+  });
+  const node = await nodeLineOf(ctx);
+  assert.equal(node?.ok, false, node?.label);
+  assert.match(node?.label ?? "", /does not meet .*packages\/group\/api \(\^20\)/);
+  assert.match(node?.label ?? "", /packages\/a\/b\/c\/d \(\^18\)/, "four levels deep counts");
+  assert.doesNotMatch(node?.label ?? "", /\^16/, "five levels deep does not");
+});
+
+test("node: a workspace or subfolder that is a link to a folder outside the project is never read", async () => {
+  const { root, ctx } = fixture();
+  const outside = testTempDir("dr-outside-");
+  tree(outside, { "api/package.json": JSON.stringify({ engines: { node: "^20" } }) });
+  tree(root, { "alpha-app/package.json": JSON.stringify({ engines: { node: ">=24" }, workspaces: ["packages/**", "packages/*", "packages/api"] }) }); // prettier-ignore
+  symlinkSync(outside, path.join(root, "alpha-app", "packages"));
+  symlinkSync(path.join(outside, "api"), path.join(root, "alpha-app", "linked"));
+  const node = await nodeLineOf(ctx);
+  assert.equal(node?.ok, true, node?.label);
+  assert.doesNotMatch(node?.label ?? "", /\^20/);
+});
+
+/** The Node line of a full run with no outside effects.
+ * @param {ReturnType<typeof fixture>["ctx"]} ctx */
+async function nodeLineOf(ctx) {
+  const deps = {
+    prepare: () => {},
+    ensureLibrary: () => [],
+    register: () => true,
+    readRegistry: () => ({}),
+    run: () => ({ status: 1, stdout: "", stderr: "" }),
+    resolveCommand: () => null,
+    agents: [],
+    hookRows: async () => [],
+    hooksOff: () => null,
+    testFindings: () => ({ uncapped: [], unknown: [] }),
+    promotions: () => ({ requested: 0, approved: 0, appliable: 0 }),
+    orphanLines: () => [],
+    githubAccount: () => ({ user: null }),
+    loadWorkspace,
+  };
+  const { rows } = await runDoctor(ctx, deps);
+  return rows.find((r) => r.label.startsWith("node "));
+}

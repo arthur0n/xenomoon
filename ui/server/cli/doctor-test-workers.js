@@ -3,7 +3,7 @@
 // variable in front, else its option, else its config file (doctor-test-workers.config.js reads
 // the file). Every default config file is read too, used or not. Over 4 or no limit warns; it never
 // blocks. What a text read cannot settle is "could not check", with the reason.
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import path from "node:path";
 import { loadWorkspace, cwdGitEnv } from "../../lib/workspace.js";
 import { runGit } from "../../lib/git-identity.facts.js";
@@ -24,8 +24,11 @@ const JEST_CONFIG = /(?:^|\/)jest\.config\.(?:[cm]?[jt]s|json)$/;
 const VITE_CONFIG = /(?:^|\/)vite\.config\.[cm]?[jt]s$/;
 /** A node --test (or tsx --test) call. */
 const NODE_TEST = /\b(?:node|tsx)\b[^&|;]*\s--test\b/;
-const VITEST_CALL = /(?:^|[\s/])vitest(?:\s|$)/;
-const JEST_CALL = /(?:^|[\s/])jest(?:\s|$)/;
+// A runner by name (`vitest`, `npx jest`, `node_modules/.bin/jest`), or its bin file started by
+// node: `bin` of the published package.json, jest 30 and jest-cli 30 `./bin/jest.js`, vitest
+// `./vitest.mjs`.
+const VITEST_CALL = /(?:^|[\s/])vitest(?:\s|$)|node_modules\/vitest\/vitest\.mjs(?:\s|$)/;
+const JEST_CALL = /(?:^|[\s/])jest(?:\s|$)|node_modules\/jest(?:-cli)?\/bin\/jest\.js(?:\s|$)/;
 
 /** The tracked files of the repo at `dir` (git ls-files), or null when they cannot be read.
  * @param {string} dir @returns {string[] | null} */
@@ -220,11 +223,12 @@ function commandLimit(ctx, segment) {
   if (fromCommand) return { limit: fromCommand };
   if (file) return { limit: fromFile, file };
   // The package.json `jest` key is the file: its own line covers it.
-  return runner === "jest" && hasJestKey(ctx) ? { limit: fromFile, file: JEST_KEY } : { limit: fromFile }; // prettier-ignore
+  return runner === "jest" && hasJestKey(ctx) ? { limit: fromFile, file: jestKeyOf(ctx) } : { limit: fromFile }; // prettier-ignore
 }
 
-/** How the package.json `jest` key is marked as the file a command uses. */
-const JEST_KEY = "package.json#jest";
+/** How the package.json `jest` key of a package is named, as the file a command uses.
+ * @param {PkgCtx} ctx */
+const jestKeyOf = (ctx) => `${ctx.pkgDir ? `${ctx.pkgDir}/` : ""}package.json (jest)`;
 
 /** @param {PkgCtx} ctx */
 const hasJestKey = (ctx) => Boolean(ctx.pkg.jest && typeof ctx.pkg.jest === "object");
@@ -246,32 +250,32 @@ function note(out, where, limit) {
   else if (!capped(limit)) out.uncapped.push(where);
 }
 
-/** What one package runs with. @param {PkgCtx} ctx @param {string} label @param {Findings} out */
-function packageFindings(ctx, label, out) {
+/** What one package runs with. `seen`: the config files of the repo already noted, each once.
+ * @param {PkgCtx} ctx @param {string} label @param {Findings} out @param {Set<string>} seen */
+function packageFindings(ctx, label, out, seen) {
   const at = (/** @type {string} */ f) => (label ? `${label}/${f}` : f);
-  /** @type {Set<string>} */
-  const seen = new Set();
   const d = defaults(ctx);
   for (const [runner, files] of /** @type {const} */ ([
     ["vitest", d.vitest],
     ["jest", d.jest],
   ]))
     for (const f of files) {
+      if (seen.has(f)) continue;
       seen.add(f);
       note(out, at(f), fileLimit(ctx, f, runner));
     }
   const pkgFile = ctx.pkgDir ? `${ctx.pkgDir}/package.json` : "package.json";
-  if (hasJestKey(ctx)) {
-    seen.add(JEST_KEY);
-    note(out, at(`${pkgFile} (jest)`), jestKey(ctx, "jest"));
+  if (hasJestKey(ctx) && !seen.has(jestKeyOf(ctx))) {
+    seen.add(jestKeyOf(ctx));
+    note(out, at(jestKeyOf(ctx)), jestKey(ctx, "jest"));
   }
   const scripts = /** @type {Record<string, unknown>} */ (ctx.pkg.scripts ?? {});
   for (const [name, value] of Object.entries(scripts)) {
     if (typeof value !== "string") continue;
     const where = at(`${pkgFile} script "${name}"`);
     const runs = scriptFindings(ctx, value, { where, at, seen, out });
-    if (!runs && startsByProgram(name, value))
-      note(out, where, { kind: "unknown", why: "a program file starts the tests" });
+    const why = runs ? null : startedByFile(ctx, name, value);
+    if (why) note(out, where, { kind: "unknown", why });
   }
 }
 
@@ -280,20 +284,21 @@ function packageFindings(ctx, label, out) {
  * @param {PkgCtx} ctx @param {string} value
  * @param {{ where: string, at: (f: string) => string, seen: Set<string>, out: Findings }} into */
 function scriptFindings(ctx, value, { where, at, seen, out }) {
-  let moved = false;
+  /** @type {PkgCtx | string} the folder the commands run in, or why it cannot be known */
+  let here = ctx;
   let runs = false;
   for (const seg of value.split(/\s*(?:&&|\|\||;|\|)\s*/)) {
-    if (/^\s*cd\s/.test(seg)) moved = true;
-    const forwarded = forwardedLimit(ctx, seg);
-    if (forwarded) {
-      runs = true;
-      note(out, where, forwarded);
+    const cd = /^\s*cd(?:\s+(\S+))?\s*$/.exec(seg);
+    if (cd) {
+      here = typeof here === "string" ? here : movedTo(here, cd[1] ?? "");
       continue;
     }
-    const r = commandLimit(ctx, seg);
+    const run = typeof here === "string" ? ctx : here;
+    const forwarded = forwardedLimit(run, seg);
+    const r = forwarded ? { limit: forwarded } : commandLimit(run, seg);
     if (!r) continue;
     runs = true;
-    if (moved) note(out, where, { kind: "unknown", why: "the command changes folder first" });
+    if (typeof here === "string") note(out, where, { kind: "unknown", why: here });
     else if (!r.file) note(out, where, r.limit);
     else if (!seen.has(r.file)) {
       seen.add(r.file);
@@ -301,6 +306,46 @@ function scriptFindings(ctx, value, { where, at, seen, out }) {
     }
   }
   return runs;
+}
+
+/** The package context after `cd <target>`: a literal folder of the repo is read like a package
+ * there (its own package.json, if any, and Vitest version). Anything else is why the folder
+ * cannot be known. @param {PkgCtx} ctx @param {string} target @returns {PkgCtx | string} */
+function movedTo(ctx, target) {
+  const bare = target.replace(/^(["'])(.*)\1$/, "$2");
+  if (!bare || /[$`~*?]/.test(bare) || bare === "-" || path.posix.isAbsolute(bare))
+    return `the command changes folder first (to ${target || "the home folder"})`;
+  const dir = path.posix.normalize(path.posix.join(ctx.pkgDir || ".", bare));
+  if (dir === ".." || dir.startsWith("../")) return `the command changes folder first (to ${target}, outside the repo)`; // prettier-ignore
+  const pkgDir = dir === "." ? "" : dir;
+  const why = realFolderWhy(ctx.repoDir, pkgDir);
+  if (why) return `the command changes folder first (to ${target}, ${why})`;
+  const pkg = /** @type {Record<string, unknown> | null} */ (safeJSON(read(path.join(ctx.repoDir, pkgDir, "package.json")) ?? "")); // prettier-ignore
+  return { ...ctx, pkgDir, major: vitestMajor(ctx.repoDir, pkgDir), pkg: pkg ?? {} };
+}
+
+/** Why the folder `rel` of the repo cannot be read as a package: missing, no folder, outside
+ * the repo once links are followed, or inside node_modules. Null when it can.
+ * @param {string} repoDir @param {string} rel @returns {string | null} */
+function realFolderWhy(repoDir, rel) {
+  let repo;
+  let real;
+  try {
+    repo = realpathSync(repoDir);
+    real = realpathSync(path.join(repoDir, rel));
+  } catch {
+    return "which is missing";
+  }
+  try {
+    if (!statSync(real).isDirectory()) return "which is no folder";
+  } catch (e) {
+    return `which could not be read (${e instanceof Error ? e.message : String(e)})`;
+  }
+  const inside = path.relative(repo, real);
+  if (inside === ".." || inside.startsWith(`..${path.sep}`) || path.isAbsolute(inside))
+    return "outside the repo";
+  if (inside.split(path.sep).includes("node_modules")) return "inside node_modules";
+  return null;
 }
 
 /** The script a command calls with forwarded arguments (`npm test -- …`, `pnpm run x -- …`),
@@ -339,12 +384,66 @@ function forwardedLimit(ctx, seg) {
   return v ? countOf(v) : { kind: "unknown", why: `it forwards arguments to ${m.name}` }; // prettier-ignore
 }
 
-/** A test script that runs a program file and names no other script: the tests it starts are
- * not followed. @param {string} name @param {string} value */
-const startsByProgram = (name, value) =>
-  /^test(?:$|:)/.test(name) &&
-  !/\b(?:npm|pnpm|yarn|bun)\s+(?:run\s+)?\S/.test(value) &&
-  /\b(?:node|tsx)\s+\S+\.[cm]?[jt]s\b/.test(value);
+const CIRCLE = "the test scripts call each other in a circle";
+
+/** Why a test script cannot be followed: it starts a program or shell file and calls no other
+ * script, or the scripts it calls (`npm run x`, or `node run-checks.js test:run`) end in a
+ * circle or in a script with no test tool. Null when it can be: a chain that ends in a
+ * script that runs a test tool is judged on that script's own line.
+ * @param {PkgCtx} ctx @param {string} name @param {string} value @returns {string | null} */
+function startedByFile(ctx, name, value) {
+  return /^test(?:$|:)/.test(name) ? chainWhy(ctx, name, value, new Set([name])) : null;
+}
+
+/** The scripts of the package a script calls: through the package manager (`npm run x`,
+ * `npm test`, `pnpm x`, `yarn x`), or by a bare word that is the name of another test script.
+ * Also whether it calls the package manager at all. @param {PkgCtx} ctx @param {string} name
+ * @param {string} value */
+function scriptRefs(ctx, name, value) {
+  const scripts = /** @type {Record<string, unknown>} */ (ctx.pkg.scripts ?? {});
+  const viaManager =
+    [...value.matchAll(/\b(?:npm|pnpm|yarn|bun)\s+(?:run(?:-script)?\s+)?([\w:.-]+)/g)] // prettier-ignore
+      .map((m) => m[1] ?? "")
+      .filter((w) => w in scripts);
+  const bare = value.split(/\s+/).filter((w) => w !== name && /^test(?:$|:)/.test(w) && w in scripts); // prettier-ignore
+  return { refs: [...new Set([...viaManager, ...bare])], manager: /\b(?:npm|pnpm|yarn|bun)\s+\S/.test(value) }; // prettier-ignore
+}
+
+/** The walk of startedByFile: each script called is followed with a visited set. A call that
+ * ends in a script running a test tool is judged on that script's own line (null); a circle,
+ * or ends that run no test tool or start a file, are the reason. A package-manager call to a
+ * script outside this package is not followed (null). @param {PkgCtx} ctx @param {string} name
+ * @param {string} value @param {Set<string>} visited @returns {string | null} */
+function chainWhy(ctx, name, value, visited) {
+  const scripts = /** @type {Record<string, unknown>} */ (ctx.pkg.scripts ?? {});
+  const { refs, manager } = scriptRefs(ctx, name, value);
+  /** @type {string | null} */
+  let first = null;
+  for (const ref of refs) {
+    const why = refWhy(ctx, ref, scripts[ref], visited);
+    if (!why) return null;
+    first ??= why;
+  }
+  if (first || manager) return first;
+  if (/\b(?:node|tsx)\s+\S+\.[cm]?[jt]s\b/.test(value)) return "a program file starts the tests";
+  if (/(?:^|[\s;&|(])\S*\.sh(?:\s|$|[;&|)])/.test(value)) return "a shell file starts the tests";
+  return null;
+}
+
+/** Why the called script `ref` gives no checked end, or null when it runs a test tool.
+ * @param {PkgCtx} ctx @param {string} ref @param {unknown} next @param {Set<string>} visited
+ * @returns {string | null} */
+function refWhy(ctx, ref, next, visited) {
+  if (visited.has(ref)) return `${CIRCLE} (${[...visited, ref].join(" → ")})`;
+  if (isTestScript(ctx, next, 1)) return null; // judged on its own line
+  if (typeof next !== "string") return `it starts ${ref}, which cannot be read`;
+  const why = chainWhy(ctx, ref, next, new Set([...visited, ref]));
+  if (!why) {
+    const { refs, manager } = scriptRefs(ctx, ref, next);
+    return refs.length || manager ? null : `it starts ${ref}, which runs no test tool`;
+  }
+  return why.startsWith(CIRCLE) ? why : `it starts ${ref}: ${why}`;
+}
 
 /** Every test command and test config with no cap, or that cannot be read, in the project at
  * `projectDir`: each repo of its repo list (`.xenomoon/workspace.json`), else the folder itself;
@@ -368,6 +467,8 @@ export function testWorkerFindings(projectDir, { listFiles = gitFiles } = {}) {
       out.unknown.push(`${label || "the project"} (its file list could not be read: no git repo)`);
       continue;
     }
+    /** @type {Set<string>} */
+    const seen = new Set();
     for (const f of files.filter((x) => path.posix.basename(x) === "package.json")) {
       const pkgDir = path.posix.dirname(f) === "." ? "" : path.posix.dirname(f);
       const pkg = /** @type {Record<string, unknown> | null} */ (safeJSON(read(path.join(dir, f)) ?? "")); // prettier-ignore
@@ -375,7 +476,7 @@ export function testWorkerFindings(projectDir, { listFiles = gitFiles } = {}) {
         out.unknown.push(`${label ? `${label}/` : ""}${f} (it could not be read)`);
         continue;
       }
-      packageFindings({ repoDir: dir, pkgDir, files, major: vitestMajor(dir, pkgDir), pkg }, label, out); // prettier-ignore
+      packageFindings({ repoDir: dir, pkgDir, files, major: vitestMajor(dir, pkgDir), pkg }, label, out, seen); // prettier-ignore
     }
   }
   return out;

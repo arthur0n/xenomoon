@@ -6,6 +6,7 @@
 // Vitest (its published code, 3.2.7, 4.1.12, 5.1.2): up to 3 the pool option wins over
 // maxWorkers; from 4 pool options are ignored.
 import { maskSource } from "./check-plugin-paths.js";
+import { objectLiteralWhy } from "./doctor-test-workers.literal.js";
 
 /** @typedef {{ kind: "value", n: number, text: string } | { kind: "none" }
  *   | { kind: "unknown", why: string }} Limit
@@ -253,6 +254,65 @@ export function poolOf(code, strings, hits, major) {
   return lit?.text ?? (major < 2 ? "threads" : "forks");
 }
 
+/** @typedef {{ start: number, end: number, text: string }} Span */
+
+/** The value of the own-level `projects` (or `workspace`) key, or null.
+ * @param {string} code @param {Hit[]} hits @param {(h: Hit) => boolean | null} isOwn
+ * @returns {Span | null} */
+function projectsSpan(code, hits, isOwn) {
+  const h = hits.find((x) => (x.key === "projects" || x.key === "workspace") && isOwn(x) === true);
+  if (!h) return null;
+  const { text, start } = valueAt(code, h.valueFrom);
+  return { start, end: start + text.length, text };
+}
+
+/** The hits outside `span`. @param {Hit[]} hits @param {Span | null} span */
+const outside = (hits, span) =>
+  span ? hits.filter((h) => h.index < span.start || h.index >= span.end) : hits;
+
+/** The entries of the array at `open`: their code text and where it starts.
+ * @param {string} code @param {number} open @returns {{ text: string, start: number }[]} */
+function entriesOf(code, open) {
+  const end = closeOf(code, open) - 1;
+  /** @type {{ text: string, start: number }[]} */
+  const out = [];
+  let depth = 0;
+  let from = open + 1;
+  for (let k = open + 1; k <= end; k++) {
+    const c = code[k] ?? "";
+    if (k === end || (c === "," && depth === 0)) {
+      const raw = code.slice(from, k);
+      out.push({ text: raw.trim(), start: from + raw.length - raw.trimStart().length });
+      from = k + 1;
+    } else if ("{([".includes(c)) depth++;
+    else if ("})]".includes(c)) depth--;
+  }
+  return out.filter((e) => e.text);
+}
+
+const OWN_LIMIT =
+  /\b(?:maxWorkers|maxForks|maxThreads|fileParallelism|singleFork|singleThread)\s*:/;
+
+/** Why the entries of a Vitest `projects` list decide the limit and cannot be read, or null.
+ * The top limit holds for an inline entry without its own (up to 4; in 5 unless `extends` is
+ * false or a path): a path, a spread, an entry from code, `extends` or an own limit decides.
+ * Inside an entry only a plain literal is read: anything else could set a limit the text does
+ * not show. @param {string} code @param {Map<number, Literal>} strings @param {Span} span
+ * @returns {string | null} */
+function projectsWhy(code, strings, span) {
+  const why = (/** @type {string} */ what) => `several projects inside: ${what}`;
+  if (!span.text.startsWith("[")) return why("the list comes from code");
+  for (const { text: t, start } of entriesOf(code, span.start)) {
+    if (/^["'`]/.test(t)) return why("an entry is a config file");
+    if (t.startsWith("...")) return why("an entry is spread from code");
+    const notPlain = objectLiteralWhy(code, strings, start, start + t.length);
+    if (notPlain) return why(notPlain);
+    if (/\bextends\s*:\s*(?!true\b)/.test(t)) return why("an entry extends another config");
+    if (OWN_LIMIT.test(t)) return why("an entry sets its own limit");
+  }
+  return null;
+}
+
 const FROM_ELSEWHERE = { kind: "unknown", why: "the options may come from another file" };
 const SEVERAL = { kind: "unknown", why: "several projects inside" };
 const POOL_KEYS = ["maxForks", "maxThreads", "singleFork", "singleThread"];
@@ -268,11 +328,14 @@ export function vitestConfigLimit(src, major) {
   const at = t.index + t[0].length;
   if (code[at] !== "{") return { kind: "unknown", why: "the test options come from code" };
   const end = closeOf(code, at);
-  const own = ownHits(keysIn(code, at + 1, end - 1), (h) => vitestOwnLevel(code, h, at));
+  const all = keysIn(code, at + 1, end - 1);
+  const isOwn = (/** @type {Hit} */ h) => vitestOwnLevel(code, h, at);
+  const span = projectsSpan(code, all, isOwn);
+  const own = ownHits(outside(all, span), isOwn);
   if (!Array.isArray(own)) return own;
-  const hits = own;
-  if (hits.some((h) => h.key === "projects" || h.key === "workspace"))
-    return /** @type {Limit} */ (SEVERAL);
+  const why = span ? projectsWhy(code, strings, span) : null;
+  if (why) return { kind: "unknown", why };
+  const hits = own.filter((h) => h.key !== "projects" && h.key !== "workspace");
   const pool = poolOf(code, strings, hits, major ?? 4);
   const found = limitInTest(code, strings, hits, major, pool);
   if (found) return found.kind === "unknown" ? found : { ...found, pool };
@@ -305,10 +368,12 @@ export function jestConfigLimit(src) {
   const { code, strings } = codeOf(src);
   const exported = exportedObject(code);
   if ("why" in exported) return { kind: "unknown", why: exported.why };
-  const own = ownHits(keysIn(code, 0, code.length), (h) => jestOwnLevel(code, h, exported.open));
+  const all = keysIn(code, 0, code.length);
+  const isOwn = (/** @type {Hit} */ h) => jestOwnLevel(code, h, exported.open);
+  const own = ownHits(outside(all, projectsSpan(code, all, isOwn)), isOwn);
   if (!Array.isArray(own)) return own;
+  // maxWorkers is a top-level option of Jest: a `projects` entry cannot set it (jest 30.5.2).
   const hits = own;
-  if (hits.some((h) => h.key === "projects")) return /** @type {Limit} */ (SEVERAL);
   const max = lastOf(code, strings, hits, ["maxWorkers"]);
   if (max) return max;
   return /** @type {Limit} */ (borrows(code) ? FROM_ELSEWHERE : { kind: "none" });

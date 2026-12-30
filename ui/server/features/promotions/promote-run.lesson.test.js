@@ -3,13 +3,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { existsSync } from "node:fs";
+import { existsSync, mkdirSync } from "node:fs";
 import path from "node:path";
 import { testTempDir } from "../../../lib/test-temp-dir.js";
 
 const scratch = testTempDir("xeno-run-lesson-");
 process.env.GAME_DIR = scratch;
-const { runApproved, LESSON_NO_FORCE } = await import("./promote-run.lesson.js");
+const { canApply, runApproved, LESSON_NO_FORCE } = await import("./promote-run.lesson.js");
 const { addPromotion, decide, markPromoted, readPromotions } =
   await import("./promotions-store.js");
 const { createRecord } = await import("../library/record-ops.js");
@@ -108,4 +108,18 @@ test("a plugin move is marked as before: promoted adds no lesson fields", () => 
   const row = approved("skills", "neat-run");
   const moved = markPromoted(row.id, "t1").find((p) => p.id === row.id);
   assert.deepEqual(moved, { ...row, status: "promoted", at: "t1" });
+});
+
+test("canApply, the health check's rule: an approved lesson whose record prepares can be applied; a missing record, a gone source or a name that is not plain cannot", () => {
+  assert.equal(canApply({ kind: "library", name: "findings/backoff-cap" }, scratch), true);
+  assert.equal(canApply({ kind: "library", name: "decisions/never-written" }, scratch), false);
+  assert.equal(canApply({ kind: "skills", name: "neat-run" }, scratch), false);
+  assert.equal(canApply({ kind: "skills", name: "../x" }, scratch), false);
+  mkdirSync(path.join(scratch, ".claude", "skills", "neat-run"), { recursive: true });
+  assert.equal(canApply({ kind: "skills", name: "neat-run" }, scratch), true);
+});
+
+test("canApply: a lesson record that cannot be read (a folder) cannot be applied, and nothing throws", () => {
+  mkdirSync(path.join(scratch, "docs", "library", "findings", "a-folder.md"), { recursive: true });
+  assert.equal(canApply({ kind: "library", name: "findings/a-folder" }, scratch), false);
 });

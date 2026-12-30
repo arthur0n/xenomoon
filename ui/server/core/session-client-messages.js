@@ -107,13 +107,15 @@ function waitLines(task) {
 }
 
 /** The line a move pick on a wait card adds to the answer turn (#269): the pick is a move only,
- * not the owner's yes to the wait's why (quoted), and a database change is never asked.
+ * not the owner's yes to the wait's why (quoted), a schema change is never asked, and a change of
+ * records is asked on its own record card (#333).
  * @param {string | undefined} why @returns {string} */
 function moveOnlyLine(why) {
   const asked = why ? ` (${JSON.stringify(why)})` : "";
   return (
     `\n\nThis pick is a move only: it is not the owner's yes to the wait's why${asked}. ` +
-    "A database change is never asked of the owner: the owner's yes to the Design covers it, and only CI applies it, never by hand."
+    "A schema change is never asked of the owner: his yes to the Design covers it. " +
+    'A change of records is asked on its own record card: the tasks tool, op "flow" to "waiting-owner" with `records`.'
   );
 }
 

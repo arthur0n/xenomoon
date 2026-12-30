@@ -1,9 +1,10 @@
-// A database yes is never asked of the owner (#269): the owner's yes to the Design covers a
-// database change, and only CI applies it. One home for the words that find such an ask, read by
-// the tasks tool's wait (tasks-store.js flowMove) and the question tools' gate (question-gate.js).
+// A schema-change yes is never asked of the owner (#269, #333): his yes to the Design covers it. One
+// home for the words that find such an ask, read by the tasks tool's wait (tasks-store.wait.js) and
+// the question tools' gate (question-gate.js). Only a question is read, each with its own choices:
+// never a note, a title or the background (#333).
 
-/** Words that name a database change. */
-export const DB_WORDS = ["database", "databases", "db", "migration", "migrations", "migrate", "schema", "sql"]; // prettier-ignore
+/** Words that name a schema change (#333: a bare "database" or "sql" is no change). */
+export const SCHEMA_WORDS = ["migration", "migrations", "migrate", "schema", "schemas", "alter table", "create table", "drop table"]; // prettier-ignore
 
 /** Words that ask the owner for a yes. */
 export const YES_WORDS = ["approve", "approval", "permission", "consent", "authorize", "go ahead", "your yes", "may i"]; // prettier-ignore
@@ -13,12 +14,17 @@ export const YES_WORDS = ["approve", "approval", "permission", "consent", "autho
 const wordsRe = (words) =>
   new RegExp(`(?<![\\w-])(?:${words.map((w) => w.replace(/ /g, "\\s+")).join("|")})(?![\\w-])`, "i"); // prettier-ignore
 
-const DB_RE = wordsRe(DB_WORDS);
+const SCHEMA_RE = wordsRe(SCHEMA_WORDS);
 const YES_RE = wordsRe(YES_WORDS);
 
-/** Does `text` ask the owner for a yes to a database change? One database word and one yes word.
+/** Does `text` ask the owner for a yes to a schema change? One schema word and one yes word.
  * @param {unknown} text @returns {boolean} */
-export const isDbAsk = (text) => typeof text === "string" && DB_RE.test(text) && YES_RE.test(text);
+export const isDbAsk = (text) =>
+  typeof text === "string" && SCHEMA_RE.test(text) && YES_RE.test(text);
+
+/** Does one of `texts` (questionTexts) ask the owner for a schema-change yes?
+ * @param {unknown} texts @returns {boolean} */
+export const isDbAskIn = (texts) => Array.isArray(texts) && texts.some(isDbAsk);
 
 /** Keys of an ask or form input that hold no text the owner sees. */
 const NOT_SHOWN = new Set(["_by", "id", "type", "issue", "repo", "kind"]);
@@ -37,7 +43,45 @@ export function ownerText(input) {
     .join("\n");
 }
 
-/** What the refusal of a database-yes ask says. */
+/** A text or "". @param {unknown} v @returns {string} */
+const str = (v) => (typeof v === "string" ? v : "");
+
+/** The texts of a list of choices: a plain string, or a label with its meaning or description.
+ * @param {unknown} options @returns {string[]} */
+function choiceTexts(options) {
+  if (!Array.isArray(options)) return [];
+  /** @type {unknown[]} */ const list = options;
+  return list.map((o) => {
+    if (typeof o === "string") return o;
+    const c = /** @type {{ label?: unknown, meaning?: unknown, description?: unknown } | null} */ (o); // prettier-ignore
+    return [str(c?.label), str(c?.meaning), str(c?.description)].filter(Boolean).join("\n");
+  });
+}
+
+/** The questions of an ask or a form, one text each with its own choices (#333): an ask's question
+ * with its options; each form field that is not a note, its label with its options. Never read: a
+ * form's title, description and notes; an ask's why, recommendation and defaultAction.
+ * @param {unknown} input @returns {string[]} */
+export function questionTexts(input) {
+  const i = /** @type {{ fields?: unknown, question?: unknown, options?: unknown } | null} */ (
+    input && typeof input === "object" ? input : null
+  );
+  if (!i) return [];
+  /** @param {unknown[]} parts */
+  const join = (parts) => parts.map(str).filter(Boolean).join("\n");
+  if (Array.isArray(i.fields)) {
+    /** @type {({ type?: unknown, label?: unknown, options?: unknown } | null)[]} */
+    const fields = i.fields;
+    return fields
+      .filter((f) => f && typeof f === "object" && f.type !== "note")
+      .map((f) => join([f?.label, ...choiceTexts(f?.options)]));
+  }
+  return [join([i.question, ...choiceTexts(i.options)])];
+}
+
+/** What the refusal of a schema-change yes says (#333): it names the record card, never who
+ * applies the change. */
 export const DB_ASK_RULE =
-  "a database change is never asked of the owner: the owner's yes to the Design covers it, and only CI applies it, never by hand. " +
+  "a schema change is never asked of the owner: his yes to the Design covers it. " +
+  'A change of records is asked on its own record card: the tasks tool, op "flow" to "waiting-owner" with `records`. ' +
   "A missing fact is asked as that fact, without asking a yes; else go on inside the Design.";

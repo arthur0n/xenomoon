@@ -118,7 +118,7 @@ test("accept: wrong use is refused and nothing moves", () => {
   assert.match(flow(W, { accept: false }).error ?? "", /only on a move from Fix/);
   const pkg = { command: "npm i -D -E x@1.0.0", cwd: scratch };
   assert.match(flow(W, { accept: true, package: pkg }).error ?? "", /neither with `package`/);
-  assert.match(flow(W, { accept: true, adopt: true }).error ?? "", /nor with `adopt`/);
+  assert.match(flow(W, { accept: true, adopt: true }).error ?? "", /`adopt` nor `records`/);
   const long = store.applyTaskOp({ op: "flow", issue: 84, to: W, accept: true, why: "w".repeat(501) }, NOW); // prettier-ignore
   assert.match(long.error ?? "", /has 501 characters \(at most 500\)/);
   assert.equal(raw(), atFix);

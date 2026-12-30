@@ -14,7 +14,7 @@ import { isWaitCard } from "../features/tasks/tasks-store.wait.js";
 import { named, refuseQuestion } from "./question-gate.js";
 import { inReachOf } from "../features/tasks/tasks-store.reach.js";
 import { sessionOfTask } from "../../lib/task-reach.js";
-import { ownerText } from "../../lib/db-ask.js";
+import { ownerText, questionTexts } from "../../lib/db-ask.js";
 import { questionIssue } from "../features/tasks/flow-task.js";
 import { PROJECT_DIR } from "../core/config.js";
 import { sessionNow } from "../core/session-ref.js";
@@ -476,6 +476,7 @@ async function askFree(send, log, input, key) {
     agent,
     question: input.question,
     text: ownerText(input),
+    texts: questionTexts(input),
     log,
     session: key,
   });

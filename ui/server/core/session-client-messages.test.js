@@ -409,7 +409,8 @@ test("answerTurn: a move pick on a wait card is a move only, never the owner's y
   for (const answer of ["Go on at Commit", "Go to Build", "Back to Design"]) {
     const text = turnText({ ...card, answer });
     assert.match(text, /This pick is a move only: it is not the owner's yes to the wait's why \("May I run the migration\?"\)\./, answer); // prettier-ignore
-    assert.match(text, /A database change is never asked of the owner/, answer);
+    assert.match(text, /A schema change is never asked of the owner: his yes to the Design covers it\. A change of records is asked on its own record card/, answer); // prettier-ignore
+    assert.doesNotMatch(text, /\bCI\b|by hand/, answer);
   }
   assert.doesNotMatch(turnText({ ...card, answer: "Accept" }), /move only/);
   assert.doesNotMatch(turnText({ answer: "Go on at Commit" }), /move only/, "not a wait card");

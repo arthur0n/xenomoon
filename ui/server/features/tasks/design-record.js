@@ -23,7 +23,7 @@
 
 /** The eight text lines of the template, in order: their one home is ui/lib/issue-texts.js. */
 import { DESIGN_LINES, checkDesignText, togetherOf } from "../../../lib/issue-texts.js";
-import { parseDesignPackages } from "../../../lib/design-packages.js";
+import { designPartsError } from "../../../lib/design-records.js";
 import { unitTestLineError } from "../../../lib/design-tests.js";
 import { findingKind } from "../../integrations/codex/design-findings.js";
 import { checkKeep } from "./design-record.keep.js";
@@ -97,11 +97,9 @@ function checkLines(raw) {
 export function checkDesign(input) {
   const checked = checkLines(input?.lines);
   if (!checked.lines) return { error: checked.error };
-  const { malformed } = parseDesignPackages(checked.lines.external);
-  if (malformed.length)
-    return {
-      error: `the line "External" has a package change in a wrong form: ${malformed.join(" ")}`,
-    };
+  // A malformed `package:` on External or `records:` on DB (#333) is refused with the right form.
+  const wrongPart = designPartsError(checked.lines);
+  if (wrongPart) return { error: wrongPart };
   const raw = Array.isArray(input?.slices) ? input.slices : [];
   if (raw.length === 0)
     return { error: "the slices are missing: write at least one slice, with a title and a text." };

@@ -273,7 +273,7 @@ function nextOp(list, issue, rules) {
  * waiting state IS written). `info` is op "flow"'s and op "next"'s status line. Every board mutation
  * path (tasks tool, browser task_update) goes through here, so the flow-task guard
  * lives here and nowhere else.
- * @param {{ op: string, title?: string, owner?: string, note?: string, status?: string, id?: string, _by?: string, _agentId?: string, _session?: string, persistent?: boolean, _route?: string, _request?: string, answer?: string, typed?: boolean, issue?: string | number, repo?: string, to?: string, waitsFor?: string | number, confirmed?: boolean, why?: string, slice?: number, red?: boolean, package?: unknown, adopt?: unknown, accept?: unknown, tag?: unknown, nextIssue?: import("./next-issue.js").NextIssueInput, tasks?: Array<{ title?: string, owner?: string, note?: string, issue?: string | number }> }} op
+ * @param {{ op: string, title?: string, owner?: string, note?: string, status?: string, id?: string, _by?: string, _agentId?: string, _session?: string, persistent?: boolean, _route?: string, _request?: string, answer?: string, typed?: boolean, issue?: string | number, repo?: string, to?: string, waitsFor?: string | number, confirmed?: boolean, why?: string, slice?: number, red?: boolean, package?: unknown, adopt?: unknown, accept?: unknown, records?: unknown, tag?: unknown, nextIssue?: import("./next-issue.js").NextIssueInput, tasks?: Array<{ title?: string, owner?: string, note?: string, issue?: string | number }> }} op
  *   `_session` is the store's own (from `origin.session`): a value the caller put there is replaced
  * @param {string} now
  * @param {OpOrigin} [origin] default: not the owner, no session

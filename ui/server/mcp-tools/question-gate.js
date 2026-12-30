@@ -6,7 +6,7 @@ import { readTasks } from "../features/tasks/tasks-store.js";
 import { readComments } from "../features/tasks/tasks-store.comments.js";
 import { inReachOf } from "../features/tasks/tasks-store.reach.js";
 import { findOpenFlow, questionGate, questionIssue, stateOf } from "../features/tasks/flow-task.js";
-import { DB_ASK_RULE, isDbAsk } from "../../lib/db-ask.js";
+import { DB_ASK_RULE, isDbAskIn } from "../../lib/db-ask.js";
 import { parseIssueRef } from "../../lib/issue-ref.js";
 import { SETUP_RULE, offersSetupIssue } from "../../lib/setup-files.js";
 import { PROJECT_DIR } from "../core/config.js";
@@ -36,10 +36,12 @@ const MOVED = "question refused: the board changed during the check; ask again."
  *   log: import("../core/connection.js").LiveSession["log"],
  *   preset?: string,
  *   text?: string,
+ *   texts?: string[],
  *   session?: string,
  * }} q `preset`: the preset of a preset ask (a setup preset passes); `text`: every text the owner
- *   sees (db-ask.js ownerText), checked for a database yes first (#269); `session`: the asking
- *   session's SDK id (#327)
+ *   sees (db-ask.js ownerText), read for a setup issue (#331); `texts`: each question with its own
+ *   choices (db-ask.js questionTexts), checked for a schema-change yes first (#269, #333);
+ *   `session`: the asking session's SDK id (#327)
  * @param {GateDeps} [deps]
  * @returns {Promise<{ content: { type: "text", text: string }[], isError: true } | undefined>}
  */
@@ -55,7 +57,7 @@ export async function refuseQuestion(q, deps = {}) {
   const board = () => (named(q.issue) ? tasks() : inReachOf(tasks(), q.session));
   const list = board();
   const effective = questionIssue(list, q.issue, opts);
-  // A database yes is refused first, at every stop but Direction and Design (#269).
+  // A schema-change yes is refused first, at every stop but Direction and Design (#269).
   if (asksDbYes(q, list, effective)) return refused(q, { message: `question refused: ${DB_ASK_RULE}`, why: "db-ask", issue: effective }); // prettier-ignore
   const first = questionGate(list, q.issue, opts);
   if (!first.ok) return refused(q, first);
@@ -80,12 +82,12 @@ export const named = (issue) => issue != null && String(issue).trim() !== "";
  * and the Design (#269). */
 const DB_YES_STEPS = new Set(["direction", "design"]);
 
-/** Does the question ask the owner a database yes where it is refused (#269)? Never for a preset
- * ask, nor for an issue at Direction or Design.
- * @param {{ text?: string, preset?: string }} q @param {import("../../lib/types.js").Task[]} list
+/** Does the question ask the owner a schema-change yes where it is refused (#269)? Read in each
+ * question with its own choices (#333). Never for a preset ask, nor for an issue at Direction or Design.
+ * @param {{ texts?: string[], preset?: string }} q @param {import("../../lib/types.js").Task[]} list
  * @param {string | undefined} issue the effective issue (questionIssue) @returns {boolean} */
 function asksDbYes(q, list, issue) {
-  if (q.preset || !isDbAsk(q.text)) return false;
+  if (q.preset || !isDbAskIn(q.texts)) return false;
   const at = issue ? stateOf(findOpenFlow(list, issue))?.at : undefined;
   return !(at && DB_YES_STEPS.has(at));
 }

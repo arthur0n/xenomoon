@@ -83,7 +83,21 @@ const WHY = z
   .string()
   .optional()
   .describe(
-    'flow, with to:"waiting-owner": why the owner is asked now, one sentence the card shows under its title ({op:"flow", issue:84, to:"waiting-owner", why:"The contract names no test account and only the owner has one"}). Refused without it, except with `package` or `adopt`, whose cards carry their own',
+    'flow, with to:"waiting-owner": why the owner is asked now, one sentence the card shows under its title ({op:"flow", issue:84, to:"waiting-owner", why:"The contract names no test account and only the owner has one"}). Refused without it, except with `package`, `adopt` or `records`, whose cards carry their own',
+  );
+
+/** The `records` of op "flow" to waiting-owner (#333): the record card, right before the write. */
+const RECORDS = z
+  .object({
+    count: z.number(),
+    trial: z.string(),
+    command: z.string(),
+    cwd: z.string(),
+    undo: z.string(),
+  }) // prettier-ignore
+  .optional()
+  .describe(
+    'flow, only with to:"waiting-owner" from Build, Fix or Proof (built outside the hub: from Proof only), never with `package`, `adopt` or `accept`: a change of records the approved Design\'s DB line names. Run its trial first; `trial` is that output, `count` the number of records it changes, `command` and `cwd` the exact write, `undo` how it is undone. Opens the owner\'s "Yes, change them" / "No" card; the command runs only after his Yes, while the issue stays at its step ({op:"flow", issue:84, to:"waiting-owner", records:{count:29, trial:"29 rows", command:"node fix.js", cwd:"/path", undo:"node fix.js --undo"}})',
   );
 
 /** The `accept` of op "flow" from Fix to waiting-owner (#240): the card of known problems. */
@@ -91,7 +105,7 @@ const ACCEPT = z
   .boolean()
   .optional()
   .describe(
-    'flow, only true and only with to:"waiting-owner" from Fix, never with `package` or `adopt`: asks the owner to accept known problems, which `why` names (at most 500 characters); the card offers "Go on at Fix" (fix them, no round counted) and "Accept" (not fixed, on to Commit) ({op:"flow", issue:84, to:"waiting-owner", accept:true, why:"P2: the empty list shows no hint"})',
+    'flow, only true and only with to:"waiting-owner" from Fix, never with `package`, `adopt` or `records`: asks the owner to accept known problems, which `why` names (at most 500 characters); the card offers "Go on at Fix" (fix them, no round counted) and "Accept" (not fixed, on to Commit) ({op:"flow", issue:84, to:"waiting-owner", accept:true, why:"P2: the empty list shows no hint"})',
   );
 
 /** The routes of op "flow" (#319 bug, #324 small), on an issue's first move, with the owner's request. */
@@ -435,6 +449,7 @@ export function makeTaskTool(send, key, requestsOf = sessionRequests, session = 
           'flow, only with to:"waiting-owner" from a step before Publish (Screening to Commit): opens the owner\'s adopt card for the open pull requests into the way\'s target branch that cite the issue; the owner\'s pick sets How far and moves the issue to Publish ({op:"flow", issue:84, to:"waiting-owner", adopt:true}). Refused with no such pull request, on the push-to-main way and in a workspace of 2+ repos',
         ),
       accept: ACCEPT,
+      records: RECORDS,
       route: ROUTE,
       request: REQUEST,
       nextIssue: NEXT_ISSUE,

@@ -27,7 +27,8 @@ Agent: `uat-runner`. Job: confirm it works in production, as the Design's proof 
 
 The owner is asked only the real decisions. What he approved in Direction or in the contract is not asked again here. A go-live that follows a named procedure stops him at most 3 times: the merge, the procedure with its parameters, the result.
 
-- `[judgment]` The only questions at Proof are the go-live card and the result ("does production work", on today's wait card where the project has one, e.g. coghatch). Nothing else is asked.
+- `[judgment]` The only questions at Proof are the go-live card, the result ("does production work", on today's wait card where the project has one, e.g. coghatch) and the record card. Nothing else is asked.
+- `[code]` A change of records the Design names: run its trial, then open the record card right before the write (`build.md`). A project built outside the hub makes the write here.
 - `[judgment]` A project names its go-live procedure in its `CLAUDE.md`: one script and its parameters. Run its dry-run first (read-only, no approval needed), then send one go-live card: the one command, script and parameters, and the dry-run output. The owner's yes runs that command once, exactly as shown, and covers every command inside the script: no other card.
 - `[judgment]` A command outside the script is still asked one by one.
 - `[judgment]` If this issue changed the script or its `CLAUDE.md` entry, the card says so, and each command inside it is asked one by one.

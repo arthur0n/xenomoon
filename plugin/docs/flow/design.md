@@ -15,7 +15,9 @@ The Design owns: the facts read, the files of the change, the path to production
 - `[judgment]` A database change is part of the design, in three lines: what changes in the schema and what happens to the rows that exist; which step of the project's CI applies the migration in production, before the code that needs it; how it is undone. Read the project's deploy workflow to answer, do not assume. The schema and the rows go on the "DB" line, the step and the undo on the "Deploy" line.
 - `[judgment]` No step of the project's CI applies a migration → that is a line of this design: add the step to the project's workflow as part of this issue. If that step cannot be added, it is a blocker now, before any code: state Waiting for the owner, naming what is missing.
 - `[judgment]` A change the old code cannot survive (a column removed or renamed, a meaning changed) does not go out in one deploy. The design cuts it into deploys where each migration works with the code already in production: add first, switch the code, remove last. Each deploy is named in the design.
-- `[judgment]` The owner's yes to the design covers the database change and the way it reaches production. No later step asks him again about it.
+- `[judgment]` The owner's yes to the design covers the database change and the way it reaches production. No later step asks him again about it, except a change of records.
+- `[code]` A change of records (old records filled in, created, changed or deleted) gets its own part on the "DB" line: ``records: <how many> run: `<command>` trial: `<trial run>` undo: `<undo>` ``. The number is the plan. A part in another form is refused.
+- `[code]` That command waits for its own yes: the record card, right before the write (`build.md`). Until then the command is refused for every agent.
 
 ## The template
 

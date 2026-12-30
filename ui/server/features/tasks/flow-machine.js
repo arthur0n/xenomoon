@@ -288,6 +288,7 @@ function overBudget(state, counter) {
   const used = `${COUNT_NAMES[counter]} budget is used (${state[counter]}/${limitOf(state, counter)})`; // prettier-ignore
   /** @type {WaitFlow} */
   const forced = { ...state, at: FORCED[counter], from: state.at };
+  dropCardAnswers(forced); // a yes holds only at its step (#333)
   // The wait card's why (#230): another round needs the owner's word.
   if (forced.at === W) forced.waitWhy = `The ${used}; another round needs the owner's word.`;
   return {
@@ -337,7 +338,9 @@ function enter(state, m) {
   if (entersFix(state.at, m.to)) delete next.review;
   if (m.redesign) next.redesigned = true;
   if (HOLDS_FROM.has(m.to)) next.from = state.at;
+  dropCardAnswers(next); // then only the return to the step sets an answer again
   packageCarry(state, m, next);
+  recordsCarry(state, m, next);
   adoptCarry(state, m, next);
   proofRunCarry(state, m.to, next); // the proof run (#241)
   return next;
@@ -365,17 +368,31 @@ function routeCarry(state, m, next) {
 /** The states past Publish whose entry ends an adoption (adoptCarry). */
 const ADOPT_ENDS = new Set(["waiting-proof", "proof", DONE]);
 
+/** The asks and the owner's answers of the package card (#179) and the record card (#333): they
+ * hold only while the issue stays at its step, so every path that changes the step drops them
+ * (enter's carries, overBudget). @param {WaitFlow} next */
+export function dropCardAnswers(next) {
+  for (const k of /** @type {const} */ (["packageAsk", "packageYes", "packageNo", "recordsAsk", "recordsYes", "recordsNo"])) delete next[k]; // prettier-ignore
+}
+
 /** The owner's answer on a package wait card (#179) across move `m`: every move clears the asked
  * change and both answers; only the return of that wait to the step it was asked from, with the
  * owner's pick on it (`packageAsk.said`), sets `packageYes` or `packageNo`.
  * @param {WaitFlow} state @param {Move} m @param {WaitFlow} next */
 function packageCarry(state, m, next) {
-  delete next.packageAsk;
-  delete next.packageYes;
-  delete next.packageNo;
   const ask = state.at === W && m.to === state.from ? state.packageAsk : undefined;
   if (!ask?.said) return;
   next[ask.said === "yes" ? "packageYes" : "packageNo"] = { command: ask.command, cwd: ask.cwd };
+}
+
+/** The owner's answer on a record card (#333) across move `m`, as packageCarry: every move clears
+ * the asked change and both answers; only the return of that wait to its step, with the owner's
+ * pick on it (`recordsAsk.said`), sets `recordsYes` or `recordsNo`.
+ * @param {WaitFlow} state @param {Move} m @param {WaitFlow} next */
+function recordsCarry(state, m, next) {
+  const ask = state.at === W && m.to === state.from ? state.recordsAsk : undefined;
+  if (!ask?.said) return;
+  next[ask.said === "yes" ? "recordsYes" : "recordsNo"] = { command: ask.command, cwd: ask.cwd };
 }
 
 /**

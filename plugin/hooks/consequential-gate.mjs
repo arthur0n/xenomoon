@@ -510,6 +510,22 @@ async function trackDeny(root, cmd, dir, doctrine) {
   }
 }
 
+/** The refusal of a record change before the owner's Yes on the record card (ui/lib/records-gate.js
+ * `recordsDeny`, #333), or null. Loaded on its own by the recorded framework root, so a skewed copy
+ * loses only this rule (fail-OPEN, like trackDeny).
+ * @param {string} root @param {string} cmd @param {string} cwd the session's folder
+ * @param {string} projectDir the folder whose board is read
+ * @returns {Promise<string | null>} */
+async function recordsDeny(root, cmd, cwd, projectDir) {
+  try {
+    const r = await import(path.join(root, "ui", "lib", "records-gate.js"));
+    const msg = typeof r.recordsDeny === "function" ? r.recordsDeny(cmd, { cwd, projectDir }) : null; // prettier-ignore
+    return typeof msg === "string" && msg ? msg : null;
+  } catch {
+    return null; // check unreachable or threw: never block (header: fail-OPEN on its own errors)
+  }
+}
+
 /** The edit tools, for the fail-closed path below only: there ui/lib/project-paths.js
  * `EDIT_TOOLS` may be unreachable too. */
 const FALLBACK_EDIT_TOOLS = new Set(["Edit", "Write", "MultiEdit", "NotebookEdit"]);
@@ -695,6 +711,15 @@ process.stdin.on("end", () => {
       doctrineOf(),
     );
     if (trackDenied) denials.push(trackDenied);
+    // A record change an approved Design names (#333): DENY for every agent until the owner's Yes
+    // on the record card.
+    const recordsDenied = await recordsDeny(
+      FRAMEWORK_DIR,
+      cmd,
+      String(cwd || projectDir),
+      String(projectDir || cwd),
+    );
+    if (recordsDenied) denials.push(recordsDenied);
 
     if (facts.push) {
       // STATED BOUNDARY (Codex plan review, 2026-08-21): this surface cannot name the caller —

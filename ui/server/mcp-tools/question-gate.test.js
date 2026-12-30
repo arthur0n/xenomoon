@@ -145,13 +145,13 @@ test("#191: the project's build setting reaches questionGate: outside Build says
   assert.match(textOf(hub), /waiting-owner/);
 });
 
-// #269: a database yes is never asked of the owner; a question for a missing fact passes.
+// #269, #333: a schema-change yes is never asked of the owner; a question for a missing fact passes.
 const DB_YES = "May I apply the database migration now? I need your approval.";
-const RULE = /the owner's yes to the Design covers it, and only CI applies it, never by hand/;
+const RULE = /a schema change is never asked of the owner: his yes to the Design covers it\. A change of records is asked on its own record card/; // prettier-ignore
 
-test("#269: a database-yes ask or form at Waiting for the owner is refused with the rule before the issue checks; logged as db-ask", async () => {
+test("#269: a schema-yes ask or form at Waiting for the owner is refused with the rule before the issue checks; logged as db-ask", async () => {
   for (const toolName of /** @type {const} */ (["mcp__ui__ask", "mcp__ui__form"])) {
-    const { q, logged } = ask({ issue: 84, toolName, text: `Title\n${DB_YES}` });
+    const { q, logged } = ask({ issue: 84, toolName, texts: ["Title", DB_YES] });
     const { gate, issues } = fakeGate({ ok: true });
     const r = await refuseQuestion(q, { readTasks: () => [flow("84", "waiting-owner")], commentsGate: gate }); // prettier-ignore
     assert.equal(r?.isError, true, toolName);
@@ -162,21 +162,30 @@ test("#269: a database-yes ask or form at Waiting for the owner is refused with 
   }
 });
 
-test("#269: a database-yes ask with no issue and no open flow is refused too", async () => {
-  const { q } = ask({ text: DB_YES });
+test("#269: a schema-yes ask with no issue and no open flow is refused too", async () => {
+  const { q } = ask({ texts: [DB_YES] });
   const r = await refuseQuestion(q, { readTasks: () => [], commentsGate: fakeGate({ ok: true }).gate }); // prettier-ignore
   assert.match(textOf(r), RULE);
+  assert.doesNotMatch(textOf(r), /\bCI\b|by hand/, "the refusal does not say who applies it");
 });
 
 test("#269: a question for a missing fact passes; a preset ask and an issue at Direction or Design pass", async () => {
   const deps = (/** @type {string} */ at) => ({ readTasks: () => [flow("84", at)], commentsGate: fakeGate({ ok: true }).gate }); // prettier-ignore
-  const fact = ask({ issue: 84, text: "Which database host holds the staging data?" }).q;
+  const fact = ask({ issue: 84, texts: ["Which database host holds the staging data?"] }).q;
   assert.equal(await refuseQuestion(fact, deps("waiting-owner")), undefined);
-  const preset = ask({ issue: 84, preset: "how-far", text: DB_YES }).q;
+  const preset = ask({ issue: 84, preset: "how-far", texts: [DB_YES] }).q;
   assert.equal(await refuseQuestion(preset, deps("waiting-owner")), undefined);
   for (const at of ["direction", "design"]) {
-    assert.equal(await refuseQuestion(ask({ issue: 84, text: DB_YES }).q, deps(at)), undefined, at);
+    assert.equal(await refuseQuestion(ask({ issue: 84, texts: [DB_YES] }).q, deps(at)), undefined, at); // prettier-ignore
   }
+});
+
+test("#333: the schema word and the yes word count only inside one question; the joined owner text is not read", async () => {
+  const deps = { readTasks: () => [], commentsGate: fakeGate({ ok: true }).gate };
+  const split = ask({ text: `The database schema text\n${DB_YES}`, texts: ["Approve the CLAUDE.md text?\nApprove", "Which schema file?"] }).q; // prettier-ignore
+  assert.equal(await refuseQuestion(split, deps), undefined);
+  const one = ask({ texts: ["Which file?", "May I apply the migration?\nYes"] }).q;
+  assert.match(textOf(await refuseQuestion(one, deps)), RULE);
 });
 
 test("#269: a title-only flow task (no flow property) at Direction or Design passes a database-yes question", async () => {
@@ -187,7 +196,7 @@ test("#269: a title-only flow task (no flow property) at Direction or Design pas
     const { flow: _, ...rest } = flow("84", at);
     const task = { ...rest, title: `#84 · ${name} · triage 0/2 · fix 0/3` };
     const deps = { readTasks: () => [task], commentsGate: fakeGate({ ok: true }).gate };
-    assert.equal(await refuseQuestion(ask({ issue: 84, text: DB_YES }).q, deps), undefined, name);
+    assert.equal(await refuseQuestion(ask({ issue: 84, texts: [DB_YES] }).q, deps), undefined, name); // prettier-ignore
   }
 });
 

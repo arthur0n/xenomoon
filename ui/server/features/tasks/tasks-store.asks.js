@@ -4,6 +4,8 @@ import { PROJECT_DIR } from "../../core/config.js";
 import { packageAskOf, withPackageAsk } from "./tasks-store.wait.package.js";
 import { adoptAskOf, withAdoptAsk } from "./tasks-store.wait.adopt.js";
 import { withAcceptKnown } from "./tasks-store.wait.accept.js";
+import { recordsAskOf, withRecordsAsk } from "./tasks-store.wait.records.js";
+import { readBuildOutside } from "../../../lib/project-settings.js";
 import { contractEntry } from "./tasks-store.howfar.js";
 
 /** @typedef {import("../../../lib/types.js").Task} Task */
@@ -21,13 +23,17 @@ export function cardAsks(list, op, publishDeps) {
   if (pkg && "error" in pkg) return pkg;
   const adopt = adoptAskOf(list, op, PROJECT_DIR, publishDeps);
   if (adopt && "error" in adopt) return adopt;
+  // A record change (#333): built outside the hub, its card opens from Proof only.
+  const rec = recordsAskOf(list, op, op.records === undefined ? false : readBuildOutside(PROJECT_DIR)); // prettier-ignore
+  if (rec && "error" in rec) return rec;
   const entry = contractEntry(list, op);
   if (entry && "error" in entry) return entry;
   /** @param {Task[]} moved */
   const keep = (moved) => {
     const withPkg = pkg ? withPackageAsk(moved, op.issue, pkg.ask) : moved;
     const withAdopt = adopt ? withAdoptAsk(withPkg, op.issue, adopt.ask) : withPkg;
-    return op.accept === true ? withAcceptKnown(withAdopt, op.issue) : withAdopt;
+    const withRec = rec ? withRecordsAsk(withAdopt, op.issue, rec.ask) : withAdopt;
+    return op.accept === true ? withAcceptKnown(withRec, op.issue) : withRec;
   };
   return { keep, entry };
 }

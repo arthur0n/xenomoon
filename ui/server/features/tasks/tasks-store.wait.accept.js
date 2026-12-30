@@ -61,7 +61,7 @@ export function acceptPick(list, pick) {
  * unless it is `true` on a move from Fix to Waiting for the owner, without `package` or `adopt`,
  * with a why of at most MAX_WHY characters (the problems the card names).
  * @param {Task[]} list
- * @param {{ issue?: string | number, to?: string, why?: string, accept?: unknown, package?: unknown, adopt?: unknown }} op
+ * @param {{ issue?: string | number, to?: string, why?: string, accept?: unknown, package?: unknown, adopt?: unknown, records?: unknown }} op
  * @returns {{ error: string } | undefined}
  */
 export function acceptRefusal(list, op) {
@@ -71,8 +71,8 @@ export function acceptRefusal(list, op) {
   const head = `op "flow" refused: \`accept\``;
   if (op.accept !== true || op.to !== W || at !== "fix")
     return { error: `${head} is \`true\` only on a move from Fix to "${W}" (${issueLabel(key ?? String(op.issue))} is at ${at ?? "no open flow"}); nothing changed.` }; // prettier-ignore
-  if (op.package !== undefined || op.adopt !== undefined)
-    return { error: `${head} goes neither with \`package\` nor with \`adopt\`; nothing changed.` }; // prettier-ignore
+  if (op.package !== undefined || op.adopt !== undefined || op.records !== undefined)
+    return { error: `${head} goes neither with \`package\`, \`adopt\` nor \`records\`; nothing changed.` }; // prettier-ignore
   const why = (op.why ?? "").trim().length;
   if (why > MAX_WHY)
     return { error: `${head}: the \`why\` naming the problems has ${why} characters (at most ${MAX_WHY}); nothing changed.` }; // prettier-ignore

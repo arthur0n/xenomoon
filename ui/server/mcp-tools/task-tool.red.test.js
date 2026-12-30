@@ -48,6 +48,7 @@ function args(input) {
     package: undefined,
     adopt: undefined,
     accept: undefined,
+    records: undefined,
     repo: undefined,
     why: undefined,
     route: undefined,

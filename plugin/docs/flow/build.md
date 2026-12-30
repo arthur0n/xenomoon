@@ -28,6 +28,9 @@ Agents: `developer` writes the code and its test. `tester` runs the checks and j
 - `[code]` Any other package change is refused for a worker. Open the owner's yes/no card with the tasks tool: `{ op: "flow", issue: <N>, to: "waiting-owner", package: { command: "<exact command>", cwd: "<folder>" } }`, the call the refusal names. His yes lets that command run in that folder while the issue stays at the step; his no refuses it.
 - `[code]` In the main session, any other package change asks the owner at the install.
 - `[judgment]` A schema change: generate the migration with the project's tool, read the SQL, ship it with the code. Never apply it by hand.
+- `[code]` A change of records the Design's "DB" line names: run its trial first, right before the write. Then open the record card with the tasks tool: `{ op: "flow", issue: <N>, to: "waiting-owner", records: { count, trial, command, cwd, undo } }`. `trial` is the trial's output, `count` its number of records.
+- `[code]` The command runs only after his "Yes, change them", exactly as the card shows it, while the issue stays at the step. After his No it stays refused.
+- `[code]` A project built outside the hub: the builder does not run the command. The agent at Proof runs the trial, opens the card and makes the write.
 - `[judgment]` No secrets, no `.env` values, no hand-edited generated files.
 - `[judgment]` One builder per worktree. Different issues build in parallel, each in its own worktree. The main checkout is one worktree.
 - `[judgment]` Slices the Design marks `together` are built at the same time by the builder and its helpers, in the same folder: the builder takes one, a helper each of the others. The mark is the Design's suggestion, not an order.

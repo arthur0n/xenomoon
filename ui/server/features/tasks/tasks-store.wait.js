@@ -17,6 +17,7 @@ import { closedByOther, isOther, otherWords } from "./tasks-store.other.js";
 import { cardIssue } from "../../../lib/question-preset.js";
 import { ACCEPT_REVIEW, DECLINE_REVIEW, cardShows, inRepo, mainOptions, mainTitle, pickLabel, reviewedOf } from "./tasks-store.wait.main.js"; // prettier-ignore
 import { packageCard, packageOptions, packagePick } from "./tasks-store.wait.package.js";
+import { recordsCard, recordsOptions, recordsPick } from "./tasks-store.wait.records.js";
 import { adoptCard, adoptOptions, adoptPick } from "./tasks-store.wait.adopt.js";
 import { acceptCard, acceptOptions, acceptPick } from "./tasks-store.wait.accept.js";
 import { isP0Card, nextP0, p0Answer, p0Card, p0Options, p0Shown, p0Told } from "./tasks-store.wait.p0.js"; // prettier-ignore
@@ -69,7 +70,7 @@ export function reviewFindings(review) {
  * A review of the develop → main pull request (#189): only "Merge as it is" and "Do not merge".
  * @param {WaitFlow} state @param {ProjectRules} [rules] @returns {WaitOption[]} */
 export function waitOptions(state, rules = {}) {
-  const pkg = packageOptions(state) ?? adoptOptions(state, rules) ?? acceptOptions(state);
+  const pkg = packageOptions(state) ?? recordsOptions(state) ?? adoptOptions(state, rules) ?? acceptOptions(state); // prettier-ignore
   if (pkg) return pkg;
   const review = reviewOf(state);
   const main = mainOptions(review);
@@ -110,6 +111,7 @@ export const pickBase = (list, pick) =>
   pick.to === FIX_ROUND
     ? { list: grantFixRound(list, pick.issue), to: "fix" }
     : (packagePick(list, pick) ??
+      recordsPick(list, pick) ??
       adoptPick(list, pick) ??
       acceptPick(list, pick) ?? { list, to: pick.to });
 
@@ -256,6 +258,8 @@ export function withWaitCard(list, issue, now, agent, why, rules = {}, askedBy) 
 function cardShown(key, state) {
   const pkg = packageCard(key, state);
   if (pkg) return { ...pkg, why: WAIT_WHY.package };
+  const rec = recordsCard(key, state);
+  if (rec) return { ...rec, why: WAIT_WHY.records };
   const adopt = adoptCard(key, state);
   if (adopt) return { ...adopt, why: WAIT_WHY.adopt };
   const accept = acceptCard(key, state); // its why is the agent's: the problems named (#240)
@@ -290,12 +294,12 @@ export function waitHold(list, op, now, rules) {
   return { list: carded.list, error: `${error} Card ${carded.card} is open now.`, write: true };
 }
 
-/** Why op "flow" into a plain wait (no package, adopt or accept) whose why asks the owner a
- * database yes is refused (#269), or undefined: nothing moves (tasks-store.js flowMove).
- * @param {{ to?: string, why?: string, package?: unknown, adopt?: unknown, accept?: unknown }} op
+/** Why op "flow" into a plain wait (no package, adopt, accept or records) whose why asks the owner
+ * a schema-change yes is refused (#269), or undefined: nothing moves (tasks-store.js flowMove).
+ * @param {{ to?: string, why?: string, package?: unknown, adopt?: unknown, accept?: unknown, records?: unknown }} op
  * @returns {string | undefined} */
 export function dbWaitRefusal(op) {
-  const plain = op.to === "waiting-owner" && !op.package && !op.adopt && !op.accept;
+  const plain = op.to === "waiting-owner" && !op.package && !op.adopt && !op.accept && !op.records; // prettier-ignore
   return plain && isDbAsk(op.why) ? `op "flow" refused: ${DB_ASK_RULE} Nothing moved.` : undefined; // prettier-ignore
 }
 

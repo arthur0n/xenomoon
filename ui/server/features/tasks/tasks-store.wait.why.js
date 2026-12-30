@@ -4,10 +4,12 @@
 // and a used budget keep theirs there too (tasks-store.slice.js, flow-machine.js overBudget).
 // tasks-store.wait.js cardShown picks one; ui/lib/card-context.js refuses a card with none.
 
-/** @type {Readonly<Record<"package" | "adopt" | "p0" | "review" | "main", string>>} */
+/** @type {Readonly<Record<"package" | "records" | "adopt" | "p0" | "review" | "main", string>>} */
 export const WAIT_WHY = Object.freeze({
   package:
     "An agent needs a package change the approved Design does not name; only the owner may allow it.",
+  records:
+    "An agent is about to change records, as the approved Design plans; each change of records waits for the owner's yes.",
   adopt:
     "Open pull requests already cite this issue; adopting them instead of building it again is the owner's call.",
   p0: "An agent rejected a P0 finding of the pull-request review; a P0 is let go only on the owner's word.",

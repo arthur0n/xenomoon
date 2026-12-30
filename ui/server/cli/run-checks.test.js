@@ -2,6 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
+import { fileURLToPath } from "node:url";
 import { runChecks } from "./run-checks.js";
 
 /** A spawn stand-in: records its call and emits the given events on the next tick.
@@ -21,7 +22,33 @@ function fakeSpawn(act) {
   return { spawn, calls };
 }
 
-const quiet = { log: () => {} };
+const quiet = { log: () => {}, signals: new EventEmitter() };
+
+test("validate goes through full-gate (the queue); test and test:onboarding run npm directly", async () => {
+  const fake = fakeSpawn((c) => c.emit("close", 75, null));
+  assert.equal(await runChecks("validate:run", { ...quiet, spawn: fake.spawn, env: {} }), 75);
+  const fullGate = fileURLToPath(new URL("./full-gate.js", import.meta.url));
+  assert.deepEqual(fake.calls[0]?.args, [fullGate, "npm", "run", "validate:run"]);
+  assert.equal(fake.calls[0]?.cmd, process.execPath);
+  for (const name of ["test:run", "test:onboarding:run"]) {
+    const f = fakeSpawn((c) => c.emit("close", 0, null));
+    await runChecks(name, { ...quiet, spawn: f.spawn, env: {} });
+    assert.deepEqual([f.calls[0]?.cmd, ...(f.calls[0]?.args ?? [])], ["npm", "run", name]);
+  }
+});
+
+test("a stop sent to the runner is passed on to the check", async () => {
+  const signals = new EventEmitter();
+  /** @type {string[]} */
+  const killed = [];
+  const fake = fakeSpawn((c) => {
+    Object.assign(c, { kill: (/** @type {string} */ s) => killed.push(s) });
+    signals.emit("SIGTERM");
+    c.emit("close", 75, null);
+  });
+  assert.equal(await runChecks("validate:run", { log: () => {}, signals, spawn: fake.spawn, env: {} }), 75); // prettier-ignore
+  assert.deepEqual(killed, ["SIGTERM"]);
+});
 
 test("the child's exit code is passed on and the env comes from checkEnv", async () => {
   const fake = fakeSpawn((c) => c.emit("close", 3, null));

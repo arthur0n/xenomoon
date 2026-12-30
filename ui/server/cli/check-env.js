@@ -33,6 +33,11 @@ export const NOT_SESSION = Object.freeze([
   "XENOMOON_BUILD_ID",
   "XENOMOON_RELEASE",
   "XENOMOON_CONDUCTOR_DIRS",
+  // #337: set by full-gate for the gate it runs; a full gate inside it (also through a session's
+  // check) must still see it, so it runs directly and takes no second place in the queue.
+  "XENOMOON_FULL_GATE",
+  "XENOMOON_FULL_GATE_WORDS",
+  "XENOMOON_FULL_GATE_OWNER",
 ]);
 
 /** A copy of `env` for the checks: without the session variables when the session marker is

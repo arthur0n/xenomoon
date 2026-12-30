@@ -107,6 +107,27 @@ test("with no CLI to find the command says so in one line and fails", () => {
   }
 });
 
+test("full-gate (#337) finds its CLI in place, through a symlink and from a copied plugin folder", () => {
+  const FG = join(FRAMEWORK_PLUGIN_DIR, "bin", "full-gate");
+  const dir = testTempDir("xm-full-gate-bin-");
+  symlinkSync(FG, join(dir, "full-gate"));
+  mkdirSync(join(dir, "copy", "bin"), { recursive: true });
+  mkdirSync(join(dir, "copy", "hooks"));
+  copyFileSync(FG, join(dir, "copy", "bin", "full-gate"));
+  writeFileSync(join(dir, "copy", "hooks", "issuekit-path.generated"), `${ISSUEKIT}\n`);
+  for (const file of [FG, join(dir, "full-gate"), join(dir, "copy", "bin", "full-gate")]) {
+    const r = spawnSync("bash", [file, "--help"], { cwd: dir, encoding: "utf8" });
+    assert.equal(r.status, 0, `${file}: ${r.stderr}`);
+    assert.equal(r.stdout, "usage: full-gate <the gate's command and its words>\n", file);
+  }
+  const lost = join(dir, "lost", "bin");
+  mkdirSync(lost, { recursive: true });
+  copyFileSync(FG, join(lost, "full-gate"));
+  const r = spawnSync("bash", [join(lost, "full-gate"), "--help"], { encoding: "utf8" });
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /^full-gate: [^\n]*not found[^\n]*\n$/);
+});
+
 test("the note on a refusal says to run it by name, with the path as fallback", () => {
   const note = execFileSync(
     "bash",

@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# This install's full-gate, by name (#337): a full gate waits in the machine's one queue, 2 at a time.
+# Found as bin/issuekit finds its CLI: the folder of the path the installer recorded, then the
+# in-place layout.
+self="$0"
+while [ -L "$self" ]; do
+  link="$(readlink "$self")"
+  case "$link" in /*) self="$link" ;; *) self="$(dirname "$self")/$link" ;; esac
+done
+plugin="$(cd -P "$(dirname "$self")/.." && pwd)"
+recorded="$(head -1 "$plugin/hooks/issuekit-path.generated" 2>/dev/null)"
+cli="$(dirname "${recorded:-/none}")/full-gate.js"
+[ -f "$cli" ] || cli="$plugin/../ui/server/cli/full-gate.js"
+if [ ! -f "$cli" ]; then
+  echo "full-gate: the CLI was not found from $plugin; run the framework's install again" >&2
+  exit 1
+fi
+exec node "$cli" "$@"

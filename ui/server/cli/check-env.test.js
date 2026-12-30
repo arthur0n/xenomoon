@@ -35,6 +35,11 @@ test("without the session marker nothing is removed and DOMAIN still defaults to
   assert.equal(checkEnv({ XENOMOON_DOMAIN: "expoapp" }).XENOMOON_DOMAIN, "expoapp");
 });
 
+test("the full-gate marker stays in a session's check env, so a gate inside a gate runs directly", () => {
+  const out = checkEnv({ XENOMOON_PROJECT_SESSION: "1", XENOMOON_FULL_GATE: "1" });
+  assert.equal(out.XENOMOON_FULL_GATE, "1");
+});
+
 /** @param {string} dir @returns {string[]} */
 function sourceFiles(dir) {
   return readdirSync(dir, { withFileTypes: true, recursive: true })

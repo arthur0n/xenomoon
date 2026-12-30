@@ -3,7 +3,14 @@
 // is read only when the shell it feeds reads its commands from stdin.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { READ_DEPTH, ShellTooDeep, lexCommands, lexSegments, readShell } from "./shell-read.js";
+import {
+  READ_DEPTH,
+  ShellTooDeep,
+  lexCommands,
+  lexSegments,
+  readShell,
+  stripRunWords,
+} from "./shell-read.js";
 
 /** @param {[string, string[][]][]} rows */
 const check = (rows) => {
@@ -50,6 +57,24 @@ test("-c: a wrapper before the shell does not hide the string", () => {
       "rtk bash -c 'git push origin b'",
       [
         ["rtk", "bash", "-c", "git push origin b"],
+        ["git", "push", "origin", "b"],
+      ],
+    ],
+  ]);
+});
+
+test("full-gate: the gate's words are read as the command it runs (#337)", () => {
+  assert.deepEqual(stripRunWords(["full-gate", "git", "status"]), ["git", "status"]);
+  assert.deepEqual(stripRunWords(["full-gate"]), stripRunWords(["nohup"]), "alone, as nohup");
+  // A path form may be a project's own program: only the bare word is the wrapper.
+  for (const own of [["plugin/bin/full-gate", "git", "status"], ["./full-gate", "run"], ["node", "./full-gate.js", "x"]]) {
+    assert.deepEqual(stripRunWords(own), own, own.join(" "));
+  } // prettier-ignore
+  check([
+    [
+      "full-gate bash -c 'git push origin b'",
+      [
+        ["full-gate", "bash", "-c", "git push origin b"],
         ["git", "push", "origin", "b"],
       ],
     ],

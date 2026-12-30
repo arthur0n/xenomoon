@@ -2,7 +2,7 @@
 name: test-runs
 agents: [developer, tester]
 domain: universal
-description: Test runs share one machine — every test config caps its workers at 4 from 8 cores up (Vitest, Jest, node --test, every package of a monorepo), smaller machines keep the default, never raise a testTimeout to hide load, changed-files tests while working and the full gate once per agent at the end. Load before you add or edit a test config or a test script, and before you run a full gate.
+description: Test runs share one machine — every test config caps its workers at 4 from 8 cores up (Vitest, Jest, node --test, every package of a monorepo), smaller machines keep the default, never raise a testTimeout to hide load, changed-files tests while working and the full gate once per agent at the end, started through `full-gate`. Load before you add or edit a test config or a test script, and before you run a full gate.
 ---
 
 # Test runs share one machine
@@ -68,6 +68,26 @@ An environment variable such as `VITEST_MAX_WORKERS` overrides the config: do no
 
 - While you work, run only the tests of the files you changed.
 - Run the full gate **once per agent, at the end**.
+
+## The full gate waits in one queue
+
+- Start a full gate (the project's validate command) through `full-gate <the gate command>`,
+  for example `full-gate npm run validate`.
+- Full gates of all projects and sessions on the machine wait in one queue, 2 at a time.
+- Start it as a background task with the longest limit (2 hours) and stay until it ends.
+- Its lines:
+  - `full-gate: waiting for a place in the gate queue (2 at a time): <the gate command>`:
+    it waits.
+  - `full-gate: still waiting for a place, N min so far`, every 5 minutes: it still waits.
+  - `full-gate: the gate starts: <the gate command>`: the gate runs now.
+- Waiting is not a failure.
+- Exit code 75 with `full-gate: stopped while waiting, the gate did not run`:
+  it was stopped while waiting. Start it again; no place is lost.
+- Any other exit code is the gate's own.
+- In CI, or on a machine without `sem`, `full-gate` runs the gate directly and says so:
+  `full-gate: <reason>, the gate runs directly without the queue`.
+- The framework's own `npm run validate` already goes through the queue.
+- A single test file, or `npm test` alone, does not use the queue.
 
 ## Optional, per project
 

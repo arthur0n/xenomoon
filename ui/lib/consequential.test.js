@@ -26,6 +26,20 @@ test("PUSH_RE: push shapes match, lookalikes do not", () => {
     assert.equal(readCommand(cmd).push, false, cmd);
 });
 
+test("#337: a push wrapped in full-gate is still seen", () => {
+  assert.equal(readCommand("full-gate git push").push, true);
+});
+
+test("#337: a project's own ./full-gate is its own program: its spend pattern still matches", () => {
+  assert.equal(spends("./full-gate run", ["./full-gate"]), true);
+});
+
+test("#337: a project's own full-gate.js is plain node: its spend pattern still matches", () => {
+  assert.equal(spends("node ./full-gate.js run", ["./full-gate.js"]), true);
+  assert.equal(spends("node ./full-gate.js git push", ["./full-gate.js"]), true);
+  assert.equal(readCommand("node ./full-gate.js git push").push, false);
+});
+
 test("pushTargetIn: ONLY the strict shape names a branch — everything else null (fail-closed)", () => {
   assert.equal(pushTarget("git push origin feat/42"), "feat/42");
   assert.equal(pushTarget("rtk git push origin feat/42"), "feat/42");

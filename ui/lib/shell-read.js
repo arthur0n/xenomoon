@@ -47,6 +47,8 @@ const WRAPPERS = new Map(
     ["nice", { value: /^(?:-n|--adjustment)$/ }],
     ["stdbuf", { value: /^(?:-[ioe]|--(?:input|output|error))$/ }],
     ["caffeinate", { value: /^-[tw]$/ }],
+    // #337: `full-gate <the gate>` runs the gate's words as its command, queued or directly.
+    ["full-gate", {}],
     ...["then", "do", "else", "elif", "if", "while", "until", "!", "{"].map(
       (w) => /** @type {[string, Wrapper]} */ ([w, {}]),
     ),

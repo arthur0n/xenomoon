@@ -17,6 +17,7 @@ import { setupStarted, startSetup } from "./first-boot.js";
 import { getLive, liveSessions } from "./registry.js";
 import { setOwnerRules } from "./owner-rules.js";
 import { noteOwnerText } from "./owner-requests.js";
+import { PUBLISH_TASK, stopPublish } from "./publish-runs.js";
 
 /** @typedef {import("../../lib/types.js").OutMsg} OutMsg */
 /** @typedef {import("../../lib/types.js").ClientMsg} ClientMsg */
@@ -307,6 +308,21 @@ function handleBoardMessage(msg, send, inbox, key) {
   return false;
 }
 
+/** Stop ONE background worker by its task id; the hive turn and the other workers keep running.
+ * A `publish:<issue>` id is a running publish's stop button (#345): its run stops and its end
+ * message says so. Any other is an SDK task, which then emits a task_notification:stopped.
+ * @param {string} taskId @param {SessionState} session @param {Send} send */
+function stopTask(taskId, session, send) {
+  if (taskId.startsWith(PUBLISH_TASK)) {
+    const issue = taskId.slice(PUBLISH_TASK.length);
+    const text = stopPublish(issue) ? `stopping the publish of ${issueLabel(issue)}…` : `no publish of ${issueLabel(issue)} is running`; // prettier-ignore
+    send({ type: "status", text });
+    return;
+  }
+  void session.query?.stopTask?.(taskId);
+  send({ type: "status", text: `stopping background agent ${taskId}…` });
+}
+
 /** Session-control messages: compact (trim transcript in place), stop (interrupt
  * the turn), stop_task (kill one background worker). Split out of handleClientMessage
  * to keep its branch complexity in check.
@@ -333,10 +349,7 @@ function handleControlMessage(msg, { send, inbox, session }) {
     void session.query?.interrupt?.();
     send({ type: "status", text: "stopping the current turn — interrupting running agents…" });
   } else if (msg.type === "stop_task") {
-    // Stop ONE backgrounded Xenomoon by its task id; the hive turn and any other
-    // background workers keep running. The SDK emits a task_notification:stopped.
-    void session.query?.stopTask?.(msg.taskId);
-    send({ type: "status", text: `stopping background agent ${msg.taskId}…` });
+    stopTask(msg.taskId, session, send);
   } else if (msg.type === "pulse_mode") {
     // Pulse toggle. Zero-config by design — no goal to author, unlike Autonomous — so this is
     // just on/off/beat-now. It must NEVER touch session.autonomousActive: that flag auto-allows

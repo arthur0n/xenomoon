@@ -1,6 +1,7 @@
 // Whether a live session must stay open (#192): the idle-detach timer (connection.js) waits again
 // while one holds, and the status shows a session's own board question as waiting (http/status.js).
 // Pure: the caller reads the board (tasks feature readTasksChecked) and passes it in.
+import { sessionPublishing } from "./publish-runs.js";
 
 /** @typedef {import("../../lib/types.js").Task} Task */
 /** @typedef {import("./feature-port.js").BoardRead} BoardRead */
@@ -26,12 +27,13 @@ export function askedCard(id, tasks) {
   return tasks.find((t) => t.kind === "question" && t.status !== "done" && t.askedBy === id);
 }
 
-/** The first reason the session holds open, "" when none: working, agents, input, retry, card,
- * text wait, board unreadable, board card. @param {HoldSession} s @param {BoardRead} board
+/** The first reason the session holds open, "" when none: working, agents, publish (a publish it
+ * started still runs, #345), input, retry, card, text wait, board unreadable, board card. @param {HoldSession} s @param {BoardRead} board
  * @returns {string} */
 export function holdReason(s, board) {
   if (s.busy.value) return "working";
   if (s.runningAgents > 0) return "agents";
+  if (sessionPublishing(s.id)) return "publish";
   if (openPushes(s) > 0) return "input";
   if (s.retry) return "retry";
   if (s.pending.size > 0) return "card";

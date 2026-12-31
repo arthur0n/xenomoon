@@ -33,8 +33,11 @@ export { cleanupLeft } from "./publish-parts.after.js";
  * `ciWaitMs`: the CI wait's time limit (default CI_WAIT_MS); `waitForRunId`, `waitForRun`, `ciLimits` and
  * `config` are the deploy check's (DeployDeps: the wait on a run still going, the project's
  * `.issuekit.json`; real ones when absent); `now` and `sleep` the clock of the wait for the
- * pushed commit (#163); `turn` the seams of the wait for the repo's turn (#271).
- * @typedef {{ run?: Run, review?: typeof runPrReview, ciWaitMs?: number,
+ * pushed commit (#163); `turn` the seams of the wait for the repo's turn (#271). `signal`: the one
+ * stop of ONE publish (#345): make the parts per publish when it is given, never per chat. `out`
+ * and `lateMs`: the check before a write goes out and the time it still has after a stop (Clock).
+ * @typedef {{ run?: Run, review?: typeof runPrReview, ciWaitMs?: number, signal?: AbortSignal,
+ *   out?: import("./publish-parts.out.js").OutReads, lateMs?: number,
  *   now?: () => number, sleep?: (ms: number) => Promise<void>, turn?: import("./publish-parts.io.js").Clock["turn"],
  *   waitForRunId?: DeployDeps["waitForRunId"], waitForRun?: DeployDeps["waitForRun"], ciLimits?: DeployDeps["ciLimits"],
  *   config?: DeployDeps["config"], send?: import("./codex-tool.pr-review.js").Send }} PartDeps */
@@ -60,8 +63,11 @@ function landedDeployPart(x, d) {
  * a run to the landing point of a route with `live`).
  * @param {PartDeps} [deps] @returns {Partial<Record<PartName | "deploy-landed", ChainPart>>} */
 export function makeParts(deps = {}) {
-  const x = io(deps.run ?? defaultRun, { now: deps.now, sleep: deps.sleep, turn: deps.turn });
-  const review = deps.review ?? runPrReview;
+  const { signal } = deps;
+  const x = io(deps.run ?? defaultRun, { now: deps.now, sleep: deps.sleep, turn: deps.turn, out: deps.out, lateMs: deps.lateMs, ...(signal ? { signal } : {}) }); // prettier-ignore
+  const given = deps.review ?? runPrReview;
+  /** @type {typeof runPrReview} */
+  const review = signal ? (args, send, rDeps) => given(args, send, { ...rDeps, signal }) : given;
   const send = deps.send ?? (() => {});
   const ciWaitMs = deps.ciWaitMs ?? CI_WAIT_MS;
   /** @type {DeployDeps} */

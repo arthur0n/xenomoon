@@ -9,7 +9,7 @@ process.env.XENOMOON_DOMAIN ??= "webapp";
 process.env.GAME_DIR = testTempDir("xeno-publish-main-stop-");
 const store = await import("../features/tasks/tasks-store.js");
 const { writeReview } = await import("../features/tasks/tasks-store.review.js");
-const { makePublishTool } = await import("./publish-tool.js");
+const { publishTool } = await import("./publish-run-test-support.js");
 const { acceptReview } = await import("./publish-accept.js");
 const { formatReviewReceipt, parseReviewReceipt } = await import("../../lib/merge-decision.js");
 const { FINDINGS, HEAD, NOW, flow, receipt, seed } = await import("./publish-review-test-support.js"); // prettier-ignore
@@ -49,7 +49,7 @@ function rig(comments) {
     },
   };
   const locate = () => ({ worktree: "/w/159", branch: "fix/159", head: HEAD, main: "/w/main" });
-  const t = makePublishTool(() => {}, {
+  const t = publishTool(() => {}, {
     projectDir: /** @type {string} */ (process.env.GAME_DIR),
     locate,
     readWays: () => DEVELOP,

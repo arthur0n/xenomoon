@@ -6,7 +6,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { PART_ORDER, chainFor } from "../features/tasks/publish-chain.js";
 import { emptyFacts } from "../features/tasks/publish-check.repos.js";
-import { makePublishTool } from "./publish-tool.js";
+import { publishTool } from "./publish-run-test-support.js";
 
 /** @typedef {import("../features/tasks/publish-check.js").PublishFacts} PublishFacts */
 /** @typedef {import("../features/tasks/publish-check.repos.js").RepoFacts} RepoFacts */
@@ -66,7 +66,7 @@ function rig(located, repos, errors = [], review = {}) {
     adoptRun: async (/** @type {string} */ cmd, /** @type {string[]} */ args, /** @type {{ cwd: string }} */ o) => (git.push(`${o.cwd} ${cmd} ${args.join(" ")}`), { code: 0, stdout: "", stderr: "" }), // prettier-ignore
     now: () => "now",
   };
-  const t = makePublishTool(() => {}, /** @type {any} */ (deps));
+  const t = publishTool(() => {}, /** @type {any} */ (deps));
   const call = async () => {
     const r = await t.handler({ issue: 159, retry: undefined }, {});
     return /** @type {{ content: { text: string }[] }} */ (r).content[0]?.text ?? "";

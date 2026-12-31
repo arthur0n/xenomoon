@@ -26,7 +26,9 @@ import { routeStop, stopAllows, stopRoute } from "../../../lib/stop-points.js";
  *   run: (ctx: ChainCtx) => Promise<PartResult> | PartResult }} ChainPart */
 /** @typedef {"done" | "skipped" | "failed"} StepOutcome */
 /** @typedef {{ name: string, outcome: StepOutcome, note?: string, warn?: string }} ChainStep */
-/** @typedef {{ part: string, kind: "repair" | "blocked" | "stopped", code: string | null, text: string }} ChainFailure */
+/** `halted` (#345): the publish's stop signal ended the chain (not "stopped": that one waits for the
+ * owner's card, #189); nothing is to be saved as blocked, the parts done stay done.
+ * @typedef {{ part: string, kind: "repair" | "blocked" | "stopped" | "halted", code: string | null, text: string }} ChainFailure */
 /** @typedef {{ ok: boolean, steps: ChainStep[], failed: ChainFailure | null, ctx: ChainCtx }} ChainResult */
 
 /** The note of a part whose `done` check said it was already done. */
@@ -88,15 +90,33 @@ async function runPart(part, ctx) {
   }
 }
 
+/** The text of a chain the stop ended. */
+export const HALTED_TEXT = "The publish was stopped; the parts done stay done.";
+
+/** The failure of a part the stop ended; `why`: the part's own answer, kept (a push the stop met
+ * says whether it landed, #345). @param {string} part @param {string} [why] @returns {ChainFailure} */
+const halted = (part, why) => ({ part, kind: "halted", code: "halted", text: why ? `${HALTED_TEXT}\n${why}` : HALTED_TEXT }); // prettier-ignore
+/** The text of a part that did not go through, else undefined.
+ * @param {string} name @param {{ skipped: true } | { result: PartResult }} out */
+const whyOf = (name, out) => ("result" in out ? failureOf(name, out.result)?.text : undefined);
+
 /**
  * Run the parts in order; stop at the first that fails. Parts after a failure are not named.
- * @param {readonly ChainPart[]} parts @param {ChainCtx} [start] @returns {Promise<ChainResult>} */
-export async function runChain(parts, start = {}) {
+ * `signal` (#345): once it stopped, no part starts, and a part that did not go through (a run the
+ * stop ended, a throw) is `halted`, never blocked or crashed.
+ * @param {readonly ChainPart[]} parts @param {ChainCtx} [start] @param {AbortSignal} [signal]
+ * @returns {Promise<ChainResult>} */
+export async function runChain(parts, start = {}, signal) {
   let ctx = { ...start };
   /** @type {ChainStep[]} */
   const steps = [];
   for (const part of parts) {
+    if (signal?.aborted) return { ok: false, steps, failed: halted(part.name), ctx };
     const out = await runPart(part, ctx);
+    if (signal?.aborted && ("skipped" in out || failureOf(part.name, out.result))) {
+      steps.push({ name: part.name, outcome: "failed" });
+      return { ok: false, steps, failed: halted(part.name, whyOf(part.name, out)), ctx }; // prettier-ignore
+    }
     if ("skipped" in out) {
       steps.push({ name: part.name, outcome: "skipped", note: ALREADY_DONE });
       continue;

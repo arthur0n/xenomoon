@@ -5,10 +5,12 @@
 // output pipes (they are then closed).
 import { Buffer } from "node:buffer";
 import { spawn } from "node:child_process";
+import { killOnStop, killTree } from "../core/kill-tree.js";
 
-/** @typedef {import("./weekly-health.js").ClaudeCall} ClaudeCall */
-/** What a run gave: its exit, output, error output, and why it was stopped.
- * @typedef {{ code: number | null, stdout: string, stderr?: string, error?: string }} ClaudeOut */
+/** One run's call; `signal`: the review's stop (#345). @typedef {import("./weekly-health.js").ClaudeCall & { signal?: AbortSignal }} ClaudeCall */
+/** What a run gave: its exit, output, error output, and why it was stopped; `stopped`: the stop
+ * signal ended it (never run again).
+ * @typedef {{ code: number | null, stdout: string, stderr?: string, error?: string, stopped?: boolean }} ClaudeOut */
 /** @typedef {(call: ClaudeCall) => Promise<ClaudeOut>} ClaudeRunner */
 
 /** Milliseconds one Claude run may take by default. */
@@ -18,12 +20,22 @@ export const STDERR_CAP = 64 * 1024;
 /** Milliseconds the answer waits, after the kill at the time limit, for Claude's pipes to close. */
 export const GRACE_MS = 5_000;
 
-/** Start `claude` with stdin closed; killed after `ms` (default 40 minutes), answered at most
- * `graceMs` after that kill.
- * @param {ClaudeCall} call @param {number} [graceMs] @returns {Promise<ClaudeOut>} */
-export function spawnClaude({ args, env, cwd, ms = CLAUDE_MS }, graceMs = GRACE_MS) {
+/** Start `claude` with stdin closed; its whole process tree is ended (kill-tree.js, #345) after
+ * `ms` (default 40 minutes) and on a stop (`signal`); answered at most `graceMs` after the time
+ * limit's kill, and on a stop once the tree is gone. `bin`: the program (tests only).
+ * @param {ClaudeCall} call @param {number} [graceMs] @param {string} [bin] @returns {Promise<ClaudeOut>} */
+export function spawnClaude(
+  { args, env, cwd, ms = CLAUDE_MS, signal },
+  graceMs = GRACE_MS,
+  bin = "claude",
+) {
   return new Promise((resolve) => {
-    const child = spawn("claude", args, { cwd, env, stdio: ["ignore", "pipe", "pipe"] });
+    if (signal?.aborted) {
+      resolve({ code: null, stdout: "", stderr: "", error: "stopped", stopped: true });
+      return;
+    }
+    const child = spawn(bin, args, { cwd, env, stdio: ["ignore", "pipe", "pipe"] });
+    const hook = killOnStop(child, signal);
     /** @type {Buffer[]} */
     const chunks = [];
     /** @type {Buffer[]} */
@@ -38,7 +50,14 @@ export function spawnClaude({ args, env, cwd, ms = CLAUDE_MS }, graceMs = GRACE_
       settled = true;
       clearTimeout(timer);
       clearTimeout(grace);
-      resolve(out);
+      hook.off();
+      if (!hook.stopped()) {
+        resolve(out);
+        return;
+      }
+      void hook.gone().then(() => {
+        resolve({ ...out, error: "stopped", stopped: true });
+      });
     };
     /** @param {number | null} code */
     const answer = (code) => {
@@ -49,7 +68,7 @@ export function spawnClaude({ args, env, cwd, ms = CLAUDE_MS }, graceMs = GRACE_
     };
     const timer = setTimeout(() => {
       killed = true;
-      child.kill("SIGKILL");
+      if (child.pid) void killTree(child.pid, { graceMs: 0 });
       grace = setTimeout(() => {
         child.stdout.destroy();
         child.stderr.destroy();

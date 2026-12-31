@@ -18,7 +18,7 @@ import { findOpenFlow } from "../features/tasks/flow-task.js";
 import { LEFT_NOTE } from "../features/tasks/flow-task.landing.js";
 import { pauseRefusal, readPause } from "../features/tasks/pause.js";
 import { gatherPublishFacts, publishStop } from "../features/tasks/publish-check.js";
-import { ALREADY_DONE, chainFor, runChain } from "../features/tasks/publish-chain.js";
+import { ALREADY_DONE, HALTED_TEXT, chainFor, runChain } from "../features/tasks/publish-chain.js";
 import { writeBlocked } from "../features/tasks/tasks-store.blocked.js";
 import { writeReview } from "../features/tasks/tasks-store.review.js";
 import { applyTaskOp, readTasks } from "../features/tasks/tasks-store.js";
@@ -36,6 +36,9 @@ import { findingsAnswer, findingsRoute, fixText, rejectedNote, waitForRejectedP0
 import { publishRepos } from "./publish-tool.repos.js";
 import { reviewFirst } from "./publish-tool.merged.js";
 import { keepReview, moveTo, ownerStop, reviewOfRun } from "./publish-tool.stopped.js";
+import { partsStop, resultTurn, runningRefusal, startedText, stopText, teeProgress } from "./publish-tool.runs.js"; // prettier-ignore
+import { publishOf, startPublish, stopPublish } from "../core/publish-runs.js";
+import { partsAnswer } from "../features/tasks/tasks-store.wait.parts.js";
 
 /** @typedef {(obj: import("../../lib/types.js").OutMsg) => void} Send */
 /** @typedef {import("../../lib/types.js").Task} Task */
@@ -57,14 +60,17 @@ import { keepReview, moveTo, ownerStop, reviewOfRun } from "./publish-tool.stopp
  *   locate?: (issue: string, projectDir: string) => ReturnType<typeof locateIssueTrees> | import("../cli/issue-tree.js").RepoTree | import("../cli/issue-tree.js").NoTree,
  *   readWays?: typeof readWaysOfWorking,
  *   readHowFar?: typeof readIssueHowFar, parts?: Partial<Record<string, ChainPart>>,
- *   flow?: (op: { op: "flow", issue: string, to: string, note?: string }) => OpResult,
+ *   flow?: (op: { op: "flow", issue: string, to: string, note?: string, _parts?: { parts: number, commit: string } }) => OpResult,
  *   publishDeps?: import("../features/tasks/publish-check.js").PublishDeps,
  *   writeBlocked?: typeof writeBlocked, writeReview?: typeof writeReview, now?: () => string,
  *   progress?: (send: Send) => import("./publish-progress.js").Progress,
  *   readFacts?: (issue: string, projectDir: string) => import("../features/tasks/publish-check.js").PublishFacts,
  *   workspace?: (dir: string) => { repos: unknown[] } | null,
  *   readAdopted?: (issue: string, projectDir: string, adopted: readonly number[]) =>ReturnType<typeof import("../features/tasks/tasks-store.wait.adopt.js").adoptedPrs>,
- *   mainOf?: (projectDir: string) => string, adoptRun?: import("./publish-parts.io.js").Run }} PublishDeps */
+ *   mainOf?: (projectDir: string) => string, adoptRun?: import("./publish-parts.io.js").Run,
+ *   signal?: AbortSignal }} PublishDeps */
+// `signal` (#345): the one stop of ONE publish: every chain, part, run and wait ends on it. Deps
+// that carry one are made per publish (the default parts are built with it).
 // `workspace` (#198): the project's workspace manifest (default `loadWorkspace`): 2+ repos, no tree → per repo.
 // `readAdopted`, `mainOf`, `adoptRun` (#221, publish-tool.adopt.js): the open pull requests of an
 // adopted issue (default adoptedPrs), the main checkout, and the runner of its git / gh calls.
@@ -73,7 +79,9 @@ export const PUBLISH_DESCRIPTION =
   "Publish an issue: runs every publish step in order by code (push, pull request, Codex review " +
   "of the pull request, CI wait, merge, deploy check, cleanup, as the project's way of working " +
   "and the issue's How far allow) and moves the issue on the board itself. Call it once when an " +
-  "issue is at Publish. Never type the push, the pull request, the review or the merge yourself. " +
+  "issue is at Publish. It answers STARTED at once and runs in the background; its result comes " +
+  "later as its own message. Do other work meanwhile; do not call it again to look. `stop: true` " +
+  "ends a running publish. Never type the push, the pull request, the review or the merge yourself. " +
   "`retry: true` only when the owner said to try a blocked issue again. The one exception is a " +
   "refused push: after 'BLOCKED at push (try 1 of 2)' repair the cause and call it again without " +
   "the owner; after 2 failed tries it answers STOPPED with one fault line: tell the owner that " +
@@ -158,15 +166,28 @@ export function withProofStart(res, op, key, now, record = recordProofStart) {
 function withDefaults(send, deps, ref) {
   const now = deps.now ?? (() => new Date().toISOString());
   const key = () => sessionNow(ref); // read at each call: a new session gets its id later
+  const projectDir = deps.projectDir ?? PROJECT_DIR;
+  const pauseOf = deps.readPause ?? readPause;
+  const readBoard = deps.readBoard ?? readTasks;
+  /** The check before a push or merge goes out (#345): the pause and the board, read again there. */
+  const out = {
+    paused: () => {
+      const p = pauseOf(projectDir);
+      return p ? pauseRefusal("the publish tool", p.since) : null;
+    },
+    atPublish: (/** @type {{ issue: string | number }} */ c) => findOpenFlow(readBoard(), String(c.issue))?.flow?.at === "publish", // prettier-ignore
+    partsAnswer: (/** @type {{ issue: string | number }} */ c, /** @type {string} */ commit) => partsAnswer(readBoard(), String(c.issue), commit), // prettier-ignore
+  };
   return {
-    projectDir: deps.projectDir ?? PROJECT_DIR,
-    readPause: deps.readPause ?? readPause,
+    projectDir,
+    readPause: pauseOf,
     readHold: deps.readHold ?? readHold,
-    readBoard: deps.readBoard ?? readTasks,
+    readBoard,
     locate: deps.locate ?? locateIssueTrees,
     readWays: deps.readWays ?? readWaysOfWorking,
     readHowFar: deps.readHowFar ?? readIssueHowFar,
-    parts: deps.parts ?? makeParts({ send }),
+    parts: deps.parts ?? makeParts({ send, signal: deps.signal, out }),
+    signal: deps.signal,
     flow:
       deps.flow ??
       ((/** @type {{ op: "flow", issue: string, to: string }} */ op) =>
@@ -202,6 +223,9 @@ function preflight(raw, d) {
   const open = r.task;
   const state = open && (open.flow ?? fromLegacyTitle(open.title));
   if (!state) return `publish refused: ${issueLabel(issue)} has no open flow task. ${NOTHING_RUN}`;
+  // One publish per issue, from any chat (#345): said before whose issue it is.
+  const running = publishOf(issue);
+  if (running) return runningRefusal(issue, running, d.session() ?? null);
   // Another live session's issue: nothing runs (#271).
   const held = heldRefusalFor(board, issue, d.session(), "publish");
   if (held) return `${held} ${NOTHING_RUN}`;
@@ -306,6 +330,14 @@ function backToFix(d, issue, res, f, steps) {
 const held = (text, steps) =>
   `${text}\nThe parts done stay done; when the owner has cleared the hold, call publish again.\n${steps}`; // prettier-ignore
 
+/** The stop's answer (#345), or null: nothing saved, the issue stays at Publish; also for a failure
+ * outside the chain the stop caused (an adopted pull request's fetch or temporary folder).
+ * @param {Deps} d @param {NonNullable<ChainResult["failed"]>} f @param {string} steps */
+function haltedAnswer(d, f, steps) {
+  if (f.kind === "halted") return `${f.text}\n${steps}`;
+  return d.signal?.aborted ? `${HALTED_TEXT}\n${f.part}: ${f.text}\n${steps}` : null;
+}
+
 /** The answer for a chain that stopped at a part: the owner's card of a develop → main review
  * (#189, ownerStop), back to Fix, the pause, the sync hold, or a saved blocked record.
  * @param {Deps} d @param {string} issue @param {string} head
@@ -314,6 +346,10 @@ const held = (text, steps) =>
 function stopped(d, issue, head, res, f, steps, prior) {
   const owner = f.kind === "stopped" ? ownerStop(d, issue, res, steps) : null;
   if (owner) return owner;
+  const stop = haltedAnswer(d, f, steps);
+  if (stop) return stop;
+  const parts = partsStop(d, issue, f, steps); // the parts card (#345)
+  if (parts) return parts;
   if (f.kind === "repair") return backToFix(d, issue, res, f, steps);
   if (f.code === "paused") return `${f.text}\nThe parts done stay done; after the owner's "continue", call publish again.\n${steps}`; // prettier-ignore
   if (f.code === "sync-hold") return held(f.text, steps);
@@ -390,7 +426,7 @@ function bareParts(d, ways, howFar) {
 async function bareRun(d, parts, ctx) {
   const first = await reviewFirst(d, (p) => holdFirst(d, staged(p)), ctx, chainFor(ctx.ways, /** @type {HowFar} */ (ctx.howFar))); // prettier-ignore
   if (first?.failed) return first;
-  const res = await runChain(parts, { ...ctx, ...first?.ctx });
+  const res = await runChain(parts, { ...ctx, ...first?.ctx }, d.signal);
   return first ? { ...res, steps: [...first.steps, ...res.steps] } : res;
 }
 
@@ -484,6 +520,12 @@ function retire(d, issue, state, retry) {
 export async function publish(input, d, progress) {
   const pre = preflight(input.issue, d);
   if (typeof pre === "string") return pre;
+  return publishFrom(pre, input, d, progress);
+}
+
+/** The work after the preflight. @param {{ issue: string, state: FlowState }} pre
+ * @param {{ retry?: boolean }} input @param {Deps} d @param {Progress} [progress] @returns {Promise<string>} */
+function publishFrom(pre, input, d, progress) {
   const { issue, state } = pre;
   const again = input.retry === true;
   // An adopted issue (#221): its open pull requests, read before any work-folder lookup.
@@ -560,6 +602,7 @@ async function runTree(d, o, tree, parts, ways, prior) {
   const res = await runChain(
     parts.map((p) => holdFirst(d, staged(p))),
     ctx,
+    d.signal,
   );
   // A pass (or the owner's acceptance, or every finding rejected) on the head ends the kept review (#164).
   const own = state.review?.repo === tree.repo;
@@ -570,10 +613,55 @@ async function runTree(d, o, tree, parts, ways, prior) {
   return { end, exit, note, prior: after, rejected };
 }
 
+/**
+ * One call in the background (#345): a refusal at once; else the issue goes on the list of running
+ * publishes before any await, and the run goes on under its stop signal (`rerun` makes the deps of
+ * that run, its parts with the signal). Its end (a crash too) takes it off the list, then its
+ * result reaches the chat through `push`. Returns the call's answer and the run's end.
+ * @param {{ issue: string | number, retry?: boolean }} input @param {Deps} d
+ * @param {(signal: AbortSignal) => Deps} rerun @param {import("./publish-tool.runs.js").Push} [push]
+ * @returns {{ answer: string, ended: Promise<void> }} */
+export function startInBackground(input, d, rerun, push) {
+  const pre = preflight(input.issue, d);
+  if (typeof pre === "string") return { answer: pre, ended: Promise.resolve() };
+  const h = startPublish(pre.issue, d.session() ?? "");
+  if ("running" in h) return { answer: runningRefusal(pre.issue, h.running, d.session() ?? null), ended: Promise.resolve() }; // prettier-ignore
+  const run = rerun(h.signal);
+  const progress = teeProgress(run.progress(run.send), h);
+  const ended = (async () => {
+    /** @type {string} */ let text;
+    try {
+      text = await publishFrom(pre, input, run, progress);
+    } catch (e) {
+      text = `publish of ${issueLabel(pre.issue)} failed: ${why(e)}. What ran is in the steps; nothing more runs. Tell the owner this line.`; // prettier-ignore
+    } finally {
+      progress.done();
+      h.end();
+    }
+    try {
+      push?.(resultTurn(pre.issue, text));
+    } catch {
+      /* the chat is gone: nothing to deliver to */
+    }
+  })();
+  return { answer: startedText(pre.issue), ended };
+}
+
+/** `stop: true`: the issue's running publish stops (#345). @param {string | number | undefined} raw
+ * @param {Deps} d */
+function stopCall(raw, d) {
+  const r = resolveToolIssue(raw, d.readBoard());
+  if (!r.ok) return `publish stop refused: ${r.reason === "not-an-issue" ? "issue must be an issue number, e.g. issue:84" : r.error}. Nothing was stopped.`; // prettier-ignore
+  const issue = r["key"];
+  return stopText(issue, stopPublish(issue));
+}
+
 /** Build the publish tool (registered by ui-server.js). @param {Send} send @param {PublishDeps} [deps]
- * @param {import("../core/session-ref.js").SessionRef} [key] the session's SDK id or its reader (#156, #327) */
-export function makePublishTool(send, deps = {}, key) {
+ * @param {import("../core/session-ref.js").SessionRef} [key] the session's SDK id or its reader (#156, #327)
+ * @param {import("./publish-tool.runs.js").Push} [push] the session's inbox: how the result comes back (#345) */
+export function makePublishTool(send, deps = {}, key, push) {
   const d = withDefaults(send, deps, key);
+  const rerun = (/** @type {AbortSignal} */ signal) => withDefaults(send, { ...deps, signal }, key);
   return tool(
     "publish",
     PUBLISH_DESCRIPTION,
@@ -583,16 +671,10 @@ export function makePublishTool(send, deps = {}, key) {
         .boolean()
         .optional()
         .describe("true only when the owner said to try a blocked issue again."),
+      stop: z.boolean().optional().describe("true to stop the issue's running publish."),
     },
-    async (input) => {
-      // One live line per call (#200); done only when the awaited run ends, also on a throw.
-      const progress = d.progress(send);
-      try {
-        return ok(await publish(input, d, progress));
-      } finally {
-        progress.done();
-      }
-    },
+    // The answer at once; the result later as its own message (#345). One live line per run (#200).
+    (input) => Promise.resolve(ok(input.stop === true ? stopCall(input.issue, d) : startInBackground(input, d, rerun, push).answer)), // prettier-ignore
     // Shown to every session, new or resumed, without a tool search (#159).
     { alwaysLoad: true },
   );

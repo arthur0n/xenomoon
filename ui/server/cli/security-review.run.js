@@ -9,14 +9,20 @@
 // per part, one by one, each part given inside the prompt; a part read from a saved file must be
 // read to its last line, and code checks that the finished parts rebuild the commit. Finished
 // parts and failed runs' output are kept in the private folder (security-review.store.js).
+// An update merge from a base repo in the range (#345): only our own commits are reviewed, each
+// run of them (security-review.own.js) in parts, whatever its size.
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { childEnv } from "./child-env.js";
 import { SEVERITIES } from "./security-review.js";
+import { dropClone, makeClone } from "./security-review.clone.js";
+import { ownRuns } from "./security-review.own.js";
+import { ASK_ABOVE, mustAsk } from "./security-review.ask.js";
 import { attrSource, buildParts, cloneGitIn, MAX_PART, PIECE, uncovered } from "./security-review.parts.js"; // prettier-ignore
-import { dropParts, hashOf, keepFailed, readPart, savePart } from "./security-review.store.js";
+import { keyText, moved, placed } from "./security-review.parts.reuse.js";
+import { hashOf, keepFailed, readPart, savedGroups, savePart } from "./security-review.store.js";
 
 /** @typedef {import("./security-review.store.js").Comparison} Comparison */
 
@@ -233,9 +239,12 @@ export function readReview(r, d) {
   return { ok: true, findings: findings.map(findingOf), usage, claude: str(init?.claude_code_version) }; // prettier-ignore
 }
 
-/** What a run needs: git in the repo, the Claude runner, the env, and the temp folder maker.
+/** What a run needs: git in the repo, the Claude runner, the env, and the temp folder maker
+ * (default: makeClone under `tempRoot`, the system temp folder); `signal`: the review's stop (#345).
  * @typedef {{ git: GitRun, runClaude: ClaudeRunner, env: Record<string, string | undefined>,
- *   makeTemp?: () => string }} RunDeps */
+ *   makeTemp?: () => string, tempRoot?: string, signal?: AbortSignal, ownerYes?: string, askAbove?: number,
+ *   onPart?: (n: number, m: number) => void }} RunDeps */
+// `onPart` (#345): called before each part Claude runs, n of the parts to run (reused ones left out).
 
 /** @param {GitRun} git @param {string[]} args @param {string} what */
 function must(git, args, what) {
@@ -302,7 +311,7 @@ export async function runReview(deps, c) {
   const env = reviewEnv(deps.env);
   const version = gitVersion(env);
   if (!gitReadsRealText(version)) return { ok: /** @type {const} */ (false), why: `git 2.43 or newer is needed to read the real text of every changed file (found: ${version.trim() === "" ? "no git" : version.trim()}); update git` }; // prettier-ignore
-  const tmp = deps.makeTemp ? deps.makeTemp() : mkdtempSync(path.join(os.tmpdir(), "xm-secrev-"));
+  const tmp = deps.makeTemp ? deps.makeTemp() : makeClone(deps.tempRoot); // #345: owned, swept
   const cloneDir = path.join(tmp, "repo");
   try {
     must(cloneGitIn(tmp), ["clone", "--quiet", "--no-checkout", c.gitDir, cloneDir], "git clone");
@@ -321,42 +330,52 @@ export async function runReview(deps, c) {
     // picks one run or parts, and not what `/security-review` sees in the clone (attr.tree).
     const attr = attrSource(inClone);
     inClone(["config", "attr.tree", attr.slice("--attr-source=".length)], "git config attr.tree");
+    // An update merge from a base repo in the range (#345): only our own commits, run by run.
+    const own = ownRuns(cloneGit, c.base, c.commit);
+    if (own && "why" in own) return { ok: /** @type {const} */ (false), why: own.why };
+    if (own) return await runParts(deps, inClone, c, own.runs.map((r) => buildParts(inClone, cloneDir, r.start, r.end, savedGroups(c)))); // prettier-ignore
     // Measured with the environment Claude gets (#303): a git setting only the runner has never
     // makes the two differ. On a small change Claude's own diff must be exactly the measured one.
     const measured = gitBytes(cloneDir, env, [attr, "diff", c.base, c.commit], "git diff");
     const diff = measured.toString("utf8");
-    if (diff.length > MAX_PART) return await runParts(deps, inClone, cloneDir, c);
+    if (diff.length > MAX_PART) return await runParts(deps, inClone, c, [buildParts(inClone, cloneDir, c.base, c.commit, savedGroups(c))]); // prettier-ignore
     const seen = gitBytes(cloneDir, env, ["diff", "origin/HEAD..."], "git diff origin/HEAD...");
     if (!seen.equals(measured)) return { ok: /** @type {const} */ (false), why: NOT_SEEN };
+    // A small change is one part (#345): reused when its content was reviewed before.
+    const hash = hashOf(keyText(gitBytes(cloneDir, env, [attr, "diff", "--full-index", c.base, c.commit], "git diff").toString("utf8"))); // prettier-ignore
+    const saved = readPart(c, hash);
+    if (saved) return { ok: /** @type {const} */ (true), ...saved, findings: moved(saved.findings, diff), parts: 1 }; // prettier-ignore
     const call = { args: reviewArgs(), env, cwd: cloneDir, ms: REVIEW_MS };
+    deps.onPart?.(1, 1);
     const v = await runTwice(deps, c, "the change", call, { diffLines: lineCount(diff), big: Buffer.byteLength(diff) > BIG_DIFF_BYTES, cloneDir, first: diff.split("\n")[0] ?? "" }); // prettier-ignore
+    if (v.ok) savePart(c, hash, { findings: placed(v.findings, diff), usage: v.usage, claude: v.claude }); // prettier-ignore
     return v.ok ? { ...v, parts: 1 } : v;
   } finally {
-    rmSync(tmp, { recursive: true, force: true });
+    dropClone(tmp);
   }
 }
 
-/** The last characters of Claude's error output, on one line. @param {string | undefined} s */
-const errTail = (s) => (s ?? "").replace(/\s+/g, " ").trim().slice(-300);
-
 /** One review run; a run that did not finish runs once more (#276); a finished run never runs
  * again. Two failures: both runs' output and error output are kept in the private folder, and the
- * reason names `name`, the last reason, Claude's error output and that file.
+ * reason names `name`, the last reason (a fixed text) and that file; Claude's own output and error
+ * output never leave that private file (#345: they may quote a finding).
  * @param {RunDeps} deps @param {Comparison} c @param {string} name
  * @param {import("./weekly-health.js").ClaudeCall} call @param {ReadShape} shape */
-async function runTwice(deps, c, name, call, shape) {
+export async function runTwice(deps, c, name, call, shape) {
   /** @type {{ why: string, r: import("./security-review.spawn.js").ClaudeOut }[]} */ const tries =
     [];
   for (let n = 0; n < 2; n++) {
-    const r = await deps.runClaude(call);
+    // The stop (#345): no run starts after it, a stopped run never runs again, nothing is kept.
+    if (deps.signal?.aborted) return { ok: /** @type {const} */ (false), why: `${name}: the review was stopped` }; // prettier-ignore
+    const r = await deps.runClaude(deps.signal ? { ...call, signal: deps.signal } : call);
+    if (r.stopped || deps.signal?.aborted) return { ok: /** @type {const} */ (false), why: `${name}: the review was stopped` }; // prettier-ignore
     const v = readReview(r, shape);
     if (v.ok) return v;
     tries.push({ why: v.why, r });
   }
   const last = tries[tries.length - 1];
-  const err = errTail(last?.r.stderr);
   const file = keepFailed(c, name, tries);
-  return { ok: /** @type {const} */ (false), why: `${name}: ${last?.why}${err ? ` (Claude's error output: ${err})` : ""}, twice; both runs' output is kept in ${file || "no file (it could not be written)"}` }; // prettier-ignore
+  return { ok: /** @type {const} */ (false), why: `${name}: ${last?.why}, twice; Claude's output and error output are kept in ${file || "no file (it could not be written)"}` }; // prettier-ignore
 }
 
 /** @param {string} text */
@@ -371,43 +390,64 @@ function addUsage(sum, u) {
   }
 }
 
-/** The review of a big change part by part: the temp commits, then one Claude run per part, one
- * by one (origin/HEAD at the part's `before`, HEAD at its `after`, the clone's diff.context the
+/** Every part of the plans in order, numbered over all of them, with its key and its saved answer
+ * (null: it must be reviewed). The parts to review are those without one (#345: what slice 7
+ * counts). @param {Comparison} c @param {import("./security-review.parts.js").Plan[]} plans */
+export function listParts(c, plans) {
+  const all = plans.flatMap((plan) => plan.parts.map((p) => ({ plan, p })));
+  return all.map(({ plan, p }, i) => {
+    const hash = hashOf(p.norm);
+    return { name: `part ${i + 1} of ${all.length}`, plan, p, hash, saved: readPart(c, hash) };
+  });
+}
+
+/** The review part by part of the plans (one for a big change; one per run of our own commits when
+ * the range holds an update merge, #345): one Claude run per part, one by one, numbered over all
+ * plans (origin/HEAD at the part's `before`, HEAD at its `after`, the clone's diff.context the
  * part's context, so `git diff origin/HEAD...` shows exactly the part; the work folder the real
- * commit); a part saved finished for exactly this comparison and content is not run again; a
- * part that did not finish twice ends the review; then code checks that the finished parts, with
- * the code-checked steps of long lines, rebuild the commit (uncovered, #297).
+ * commit); a part whose content was reviewed before (its key, #345) is not run again and its
+ * findings move with their hunks; a
+ * part that did not finish twice ends the review; then code checks that each plan's finished
+ * parts, reused ones included, with the code-checked steps of long lines, rebuild its end
+ * (uncovered, #297).
  * @param {RunDeps} deps @param {(args: string[], what: string) => string} inClone
- * @param {string} cloneDir @param {Comparison} c */
-async function runParts(deps, inClone, cloneDir, c) {
-  const plan = buildParts(inClone, cloneDir, c.base, c.commit);
-  const { parts } = plan;
+ * @param {Comparison} c @param {import("./security-review.parts.js").Plan[]} plans */
+async function runParts(deps, inClone, c, plans) {
+  const list = listParts(c, plans);
+  // Above 50 parts to run, reused ones left out, the owner is asked first (#345): no Claude run.
+  const toRun = list.filter((x) => !x.saved).length;
+  const above = deps.askAbove ?? ASK_ABOVE;
+  if (mustAsk(toRun, c.commit, deps.ownerYes, above)) return { ok: /** @type {const} */ (false), why: `${toRun} parts to run, more than ${above}: the owner is asked first`, ask: toRun }; // prettier-ignore
   inClone(["checkout", "--quiet", "--detach", "-f", c.commit], "git checkout of the commit");
-  /** @type {number[]} */ const finished = [];
   /** @type {Finding[]} */ const findings = [];
   /** @type {Record<string, unknown>} */ const usage = {};
   let claude = "";
-  for (const [i, p] of parts.entries()) {
-    const name = `part ${i + 1} of ${parts.length}`;
-    const hash = hashOf(p.text);
-    let v = readPart(c, hash);
+  let k = 0;
+  for (const { name, plan, p, hash, saved } of list) {
+    let v = saved ? { ...saved, findings: moved(saved.findings, p.text) } : null;
     if (!v) {
+      deps.onPart?.(++k, toRun);
       inClone(["update-ref", `refs/remotes/origin/${c.target}`, p.before], "git update-ref");
       inClone(["update-ref", "--no-deref", "HEAD", p.after], "git update-ref of HEAD");
       inClone(["config", "diff.context", String(p.context)], "git config diff.context");
-      const call = { args: reviewArgs(partPrompt(name, p.text, p.pieces, c.base)), env: reviewEnv(deps.env), cwd: cloneDir, ms: REVIEW_MS }; // prettier-ignore
-      const r = await runTwice(deps, c, name, call, { diffLines: lineCount(p.text), big: false, partLines: p.text.split("\n"), cloneDir }); // prettier-ignore
+      const call = { args: reviewArgs(partPrompt(name, p.text, p.pieces, plan.base)), env: reviewEnv(deps.env), cwd: plan.cloneDir, ms: REVIEW_MS }; // prettier-ignore
+      const r = await runTwice(deps, c, name, call, { diffLines: lineCount(p.text), big: false, partLines: p.text.split("\n"), cloneDir: plan.cloneDir }); // prettier-ignore
       if (!r.ok) return r;
       v = { findings: r.findings, usage: r.usage, claude: r.claude };
-      savePart(c, hash, v);
+      savePart(c, hash, { ...v, findings: placed(r.findings, p.text) }, p.group);
     }
-    finished.push(i);
     findings.push(...v.findings);
     addUsage(usage, v.usage);
     claude ||= v.claude;
   }
-  const lost = uncovered(inClone, plan, finished);
-  if (lost) return { ok: /** @type {const} */ (false), why: lost };
-  dropParts(c);
-  return { ok: /** @type {const} */ (true), findings: findings.map((f, i) => ({ ...f, id: i + 1 })), usage, claude, parts: parts.length }; // prettier-ignore
+  const total = list.length;
+  for (const plan of plans) {
+    const lost = uncovered(
+      inClone,
+      plan,
+      plan.parts.map((_, i) => i),
+    );
+    if (lost) return { ok: /** @type {const} */ (false), why: lost };
+  }
+  return { ok: /** @type {const} */ (true), findings: findings.map((f, i) => ({ ...f, id: i + 1 })), usage, claude, parts: total }; // prettier-ignore
 }

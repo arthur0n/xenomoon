@@ -7,7 +7,7 @@ import path from "node:path";
 import { gitIn, readRecord, recordPath } from "./security-review.js";
 import { securityReview } from "./security-review.cli.js";
 import { hashOf, readPart, savePart } from "./security-review.store.js";
-import { BRANCH, bigChange, commit, deps, made, partIn, repo, sh, stream, write } from "./security-review.fixture.js"; // prettier-ignore
+import { BRANCH, bigChange, commit, deps, made, repo, sh, stream, write } from "./security-review.fixture.js"; // prettier-ignore
 
 test("with GIT_DIR (or another repo-routing variable) set, as in a git hook, the temp commits stay in the throwaway clone: the real repo's HEAD, refs and files do not change", async (t) => {
   const { dir } = repoFor(t);
@@ -74,7 +74,7 @@ test("a part whose run gave no answer runs once more, by code; a finished run ne
   assert.deepEqual(ran, [1, 1, ...Array.from({ length: parts - 1 }, (_, i) => i + 2)]);
 });
 
-test("two failures of one part: STOP naming the part, the reason with Claude's error output, and the private file that keeps both runs' output", async (t) => {
+test("two failures of one part: STOP naming the part, the reason and the private file that keeps both runs' output; Claude's error output stays in that file only (#345)", async (t) => {
   const { dir } = repoFor(t);
   const sha = bigChange(dir);
   const { d, calls } = deps(
@@ -85,7 +85,8 @@ test("two failures of one part: STOP naming the part, the reason with Claude's e
   const out = await securityReview(d, BRANCH);
   assert.equal(out.code, 1);
   const text = out.lines.join("\n");
-  const m = /did not finish: part 2 of \d+: claude ended with exit 1 \(Claude's error output: made-up usage limit reached\), twice; both runs' output is kept in (\S+\.log)\./.exec(text); // prettier-ignore
+  const m = /did not finish: part 2 of \d+: claude ended with exit 1, twice; Claude's output and error output are kept in (\S+\.log)\./.exec(text); // prettier-ignore
+  assert.doesNotMatch(text, /made-up usage limit reached|made-up run output/);
   assert.ok(m, text);
   const file = m[1] ?? "";
   const priv = path.dirname(recordPath(gitIn(dir), sha));
@@ -98,7 +99,7 @@ test("two failures of one part: STOP naming the part, the reason with Claude's e
   assert.equal(sh(dir, "status", "--porcelain"), "");
 });
 
-test("a saved result is returned only for the same target branch, target commit and merge base", async (t) => {
+test("a saved result is returned only for the same target branch, target commit and merge base; another comparison of the same content reuses its saved part (#345)", async (t) => {
   const { dir } = repoFor(t);
   write(dir, "app.js", "export const a = 2;\n");
   const sha = commit(dir, "change");
@@ -108,11 +109,15 @@ test("a saved result is returned only for the same target branch, target commit 
   assert.equal((await securityReview(d, BRANCH)).code, 0);
   assert.equal((await securityReview(d, BRANCH)).code, 0);
   assert.equal(calls.length, 1, "the same comparison: the saved result");
-  // Another target branch at the same commit: reviewed again.
+  // Another target branch at the same commit: a new result, from the saved part of the same content.
   sh(dir, "push", "--quiet", "origin", "main:develop");
   target = "develop";
   assert.equal((await securityReview(d, BRANCH)).code, 0);
-  assert.equal(calls.length, 2);
+  assert.equal(calls.length, 1);
+  const first = readRecord(recordPath(gitIn(dir), sha), sha);
+  assert.ok(first && first !== "broken");
+  assert.equal(first.targetBranch, "develop");
+  assert.equal(first.findings.length, 1, "the reused part's finding is kept");
   // The target branch moved on (another target commit, same merge base): reviewed again.
   sh(dir, "checkout", "--quiet", "-b", "dev-next", "main");
   write(dir, "other.js", "export const o = 1;\n");
@@ -120,34 +125,31 @@ test("a saved result is returned only for the same target branch, target commit 
   sh(dir, "push", "--quiet", "origin", "dev-next:develop");
   sh(dir, "checkout", "--quiet", BRANCH);
   assert.equal((await securityReview(d, BRANCH)).code, 0);
-  assert.equal(calls.length, 3);
+  assert.equal(calls.length, 1);
   const file = recordPath(gitIn(dir), sha);
   const rec = readRecord(file, sha);
   assert.ok(rec && rec !== "broken");
   assert.equal(rec.targetBranch, "develop");
   assert.equal(rec.target, sh(dir, "rev-parse", "refs/remotes/origin/develop"));
   assert.equal(rec.base, sh(dir, "merge-base", "refs/remotes/origin/develop", sha));
-  // Another merge base in the saved file: not returned.
+  // Another merge base in the saved file: not returned; made again (from the saved part).
   writeFileSync(file, JSON.stringify({ ...rec, base: "f".repeat(40) }));
   assert.equal((await securityReview(d, BRANCH)).code, 0);
-  assert.equal(calls.length, 4);
+  const again = readRecord(file, sha);
+  assert.ok(again && again !== "broken");
+  assert.equal(again.base, rec.base);
+  assert.equal(calls.length, 1);
 });
 
-test("finished parts are saved; after a stop the next call runs only the parts not finished; a saved part counts only for its exact comparison and content", async (t) => {
+test("finished parts are saved; after a stop the next call runs only the parts not finished; the saved parts stay (no end date) and count by content for any comparison (#345)", async (t) => {
   const { dir } = repoFor(t);
   const sha = bigChange(dir, 1500);
   const failAt3 = deps(dir, (c) => (partNo(c) === 3 ? { code: 1, stdout: "" } : { code: 0, stdout: stream([made("medium")]) })); // prettier-ignore
   assert.equal((await securityReview(failAt3.d, BRANCH)).code, 1);
-  const texts = [...new Map(failAt3.calls.map((c) => [partNo(c), partIn(c)])).values()];
   const priv = path.dirname(recordPath(gitIn(dir), sha));
-  const saved = readdirSync(path.join(priv, `${sha}.parts`)).sort();
-  assert.deepEqual(
-    saved,
-    texts
-      .slice(0, 2)
-      .map((x) => `${hashOf(x)}.json`)
-      .sort(),
-  );
+  /** The saved parts' files (not the groups). */
+  const savedParts = () => readdirSync(path.join(priv, "parts")).filter((f) => !f.startsWith("groups-")); // prettier-ignore
+  assert.equal(savedParts().length, 2);
   const again = deps(dir, { code: 0, stdout: stream([made("medium")]) });
   const out = await securityReview(again.d, BRANCH);
   assert.equal(out.code, 0, out.lines.join("\n"));
@@ -158,8 +160,9 @@ test("finished parts are saved; after a stop the next call runs only the parts n
   const rec = readRecord(recordPath(gitIn(dir), sha), sha);
   assert.ok(rec && rec !== "broken");
   assert.equal(rec.findings.length, rec.parts, "the saved parts' findings are kept");
-  assert.deepEqual(readdirSync(priv).filter((f) => f.endsWith(".parts")), [], "the saved parts go once the review finished"); // prettier-ignore
-  // A saved part counts only for exactly its commit, target, target commit, merge base and content.
+  // Parts of equal content share one key, so there may be fewer files than parts.
+  assert.ok(savedParts().length > 2, "the saved parts stay once the review finished");
+  // A saved part counts by its content alone, for any commit, target, target commit or merge base.
   const c = { commit: sha, target: "main", targetCommit: "a".repeat(40), base: "b".repeat(40), gitDir: path.dirname(priv) }; // prettier-ignore
   const answer = { findings: [], usage: {}, claude: "9.9.9" };
   savePart(c, hashOf("part text"), answer);
@@ -171,8 +174,8 @@ test("finished parts are saved; after a stop the next call runs only the parts n
     { base: "e".repeat(40) },
   ])
     // prettier-ignore
-    assert.equal(readPart({ ...c, ...other }, hashOf("part text")), null, JSON.stringify(other));
-  const file = path.join(priv, `${sha}.parts`, `${hashOf("part text")}.json`);
+    assert.deepEqual(readPart({ ...c, ...other }, hashOf("part text")), answer, JSON.stringify(other));
+  const file = path.join(priv, "parts", `${hashOf("part text")}.json`);
   writeFileSync(
     file,
     readFileSync(file, "utf8").replace(hashOf("part text"), hashOf("other text")),

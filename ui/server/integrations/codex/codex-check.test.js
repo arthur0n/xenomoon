@@ -18,6 +18,7 @@ Commands:
   adversarial-review    run the adversarial template
   task                  run an arbitrary prompt
   status                list jobs
+  cancel                end a job
 `;
 
 test("a help text advertising every required verb reports nothing missing", () => {
@@ -29,15 +30,21 @@ test("a renamed task verb is reported", () => {
 });
 
 test("word boundaries: `review` alone does not satisfy `adversarial-review`", () => {
-  const help = "Commands:\n  review    the only verb\n  task      arbitrary prompt\n";
+  const help =
+    "Commands:\n  review    the only verb\n  task      arbitrary prompt\n  cancel    a job\n";
   assert.deepEqual(missingVerbs(help), ["adversarial-review"]);
 });
 
 test("word boundaries: `adversarial-review` alone does not satisfy `review`", () => {
-  const help = "Commands:\n  adversarial-review   challenge\n  task   arbitrary prompt\n";
+  const help =
+    "Commands:\n  adversarial-review   challenge\n  task   arbitrary prompt\n  cancel   a job\n";
   assert.deepEqual(missingVerbs(help), ["review"]);
 });
 
 test("an empty help text reports every required verb (caller decides probed:false)", () => {
-  assert.deepEqual(missingVerbs(""), ["review", "adversarial-review", "task"]);
+  assert.deepEqual(missingVerbs(""), ["review", "adversarial-review", "task", "cancel"]);
+});
+
+test("#345: a companion without `cancel` is reported by the check (a stop then ends the tree only)", () => {
+  assert.deepEqual(missingVerbs(FULL_HELP.replace("cancel ", "abort ")), ["cancel"]);
 });

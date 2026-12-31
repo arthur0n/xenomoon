@@ -9,6 +9,7 @@ import { execFileSync } from "node:child_process";
 import { linkSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { issueLabel } from "../../lib/issue-ref.js";
+import { Stopped, stopSleep } from "../core/kill-tree.js";
 
 /** The lock file's name, in the repo's shared git folder. */
 export const TURN_FILE = "xenomoon-turn.lock";
@@ -17,7 +18,9 @@ export const COMMIT_WAIT_MS = 90_000;
 /** How often a waiter looks at the lock again. */
 export const TURN_POLL_MS = 500;
 
-/** Who holds the turn: `since` is an ISO time. @typedef {{ pid: number, issue: string, what: string, since: string }} Holder */
+/** Who holds the turn: `since` is an ISO time; `start` (#345): the process's start time, when the
+ * taker wrote it (a review lock), so a pid used again by another program is no holder.
+ * @typedef {{ pid: number, issue: string, what: string, since: string, start?: string }} Holder */
 /**
  * The seams of the tests. `gitDir`: the repo's shared git folder of `cwd`, or "" when `cwd` is no
  * repo; `alive`: is the pid running; `pid`: this process; `now`: milliseconds; `sleep`: a wait.
@@ -66,7 +69,8 @@ export const holderText = (h) =>
 /**
  * One try at the turn: taken, or the live holder. A dead holder's lock is removed and taken.
  * @param {string} file @param {string} body this taker's holder, as written
- * @param {(pid: number) => boolean} alive @returns {{ taken: true } | { holder: Holder }}
+ * @param {(pid: number, holder: Holder) => boolean} alive is the holder running; it also gets the
+ *   whole holder (#345: its start time) @returns {{ taken: true } | { holder: Holder }}
  */
 export function tryTurn(file, body, alive) {
   const mine = `${file}.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2)}`;
@@ -80,7 +84,7 @@ export function tryTurn(file, body, alive) {
         if (/** @type {NodeJS.ErrnoException} */ (e).code !== "EEXIST") throw e;
       }
       const h = readHolder(file);
-      if (h && alive(h.pid)) return { holder: h };
+      if (h && alive(h.pid, h)) return { holder: h };
       // A dead holder, or none readable (it was just given back): the lock goes, and one more try.
       removeLock(file);
     }
@@ -159,21 +163,29 @@ export function withTurnSync(cwd, who, fn, deps = {}) {
 /**
  * Run `fn` holding the repo's turn (a publish's git part). Waits as long as the holder lives;
  * `onWait` is told the holder each time it is seen. The turn is given back when `fn` ends, also
- * when it throws.
+ * when it throws. A stop (`signal`, #345) ends the wait: it throws `Stopped` and `fn` never runs;
+ * the signal is looked at once more right before `fn`.
  * @template T
  * @param {string} cwd @param {{ issue: string | number, what: string }} who
- * @param {() => Promise<T>} fn @param {TurnDeps<(ms: number) => Promise<void>> & { onWait?: (h: Holder) => void }} [deps]
+ * @param {() => Promise<T>} fn @param {TurnDeps<(ms: number) => Promise<void>> & { onWait?: (h: Holder) => void, signal?: AbortSignal }} [deps]
  * @returns {Promise<T>}
  */
 export async function withTurn(cwd, who, fn, deps = {}) {
+  const { signal } = deps;
+  if (signal?.aborted) throw new Stopped(who.what);
   const t = turnOf(cwd, who, deps);
   if (!t) return fn();
-  const { sleep = sleepAsync, alive = pidAlive } = deps;
+  const { sleep = (/** @type {number} */ ms) => stopSleep(ms, signal), alive = pidAlive } = deps;
   for (;;) {
     const r = tryTurn(t.file, t.body, alive);
     if ("taken" in r) break;
     deps.onWait?.(r.holder);
     await sleep(TURN_POLL_MS);
+    if (signal?.aborted) throw new Stopped(who.what);
+  }
+  if (signal?.aborted) {
+    releaseTurn(t.file, t.body);
+    throw new Stopped(who.what);
   }
   try {
     return await fn();
@@ -186,6 +198,3 @@ export async function withTurn(cwd, who, fn, deps = {}) {
 function sleepSync(ms) {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 }
-
-/** @param {number} ms @returns {Promise<void>} */
-const sleepAsync = (ms) => new Promise((r) => void setTimeout(r, ms));

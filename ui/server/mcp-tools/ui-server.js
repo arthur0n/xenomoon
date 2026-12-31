@@ -81,7 +81,7 @@ export function buildUiServer({ waitFor, callers, send, hermesPush, disarm, log,
         makeEpicTool(),
         makePulseTool(send),
         makeResearchCheckTool(),
-        makePublishTool(send, {}, session),
+        makePublishTool(send, {}, session, hermesPush), // its result comes back through the inbox (#345)
         makePrCommentsTool(send),
         makePassTool({ waitFor, callers, send, log }),
         makeRejectFindingTool({ callers, send }),

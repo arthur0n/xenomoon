@@ -4,7 +4,7 @@
 // `running`. One register per project server; a start or an end is a status change.
 import { nextActivity } from "./registry.js";
 
-/** @typedef {"kimi" | "hermes"} ExternalKind */
+/** @typedef {"kimi" | "hermes" | "publish"} ExternalKind */
 
 /** Live runs by a private id. @type {Map<number, ExternalKind>} */
 const live = new Map();

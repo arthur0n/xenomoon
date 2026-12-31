@@ -375,7 +375,7 @@ test("the review runs the measured flags, prompt and schema, with no key in its 
   assert.deepEqual(reviewEnv({ PATH: "/bin", HOME: "/h", USER: "u", ANTHROPIC_API_KEY: "x", OTHER: "y" }), { PATH: "/bin", HOME: "/h", USER: "u", DISABLE_AUTOUPDATER: "1", CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: "1", GIT_ATTR_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: os.devNull, GIT_CONFIG_NOSYSTEM: "1" }); // prettier-ignore
 });
 
-test("#303: a saved review without the current rules version: the push stops, no reason is written, a new run starts Claude and saves the version; an older open high still refuses", async () => {
+test("#303: a saved review without the current rules version: the push stops, no reason is written, a new run saves the version; an older open high still refuses", async () => {
   const { dir } = repo();
   write(dir, "app.js", "export const a = 11;\n");
   const sha = commit(dir, "change");
@@ -394,7 +394,8 @@ test("#303: a saved review without the current rules version: the push stops, no
   assert.equal(why.code, 1);
   assert.match(why.lines.join("\n"), /made under older review rules; no reason was written/);
   const again = await securityReview(d, BRANCH);
-  assert.equal(calls.length, 2, again.lines.join("\n"));
+  // The record is made again; its one part of the same content is reused (#345).
+  assert.equal(calls.length, 1, again.lines.join("\n"));
   const now = readRecord(file, sha);
   assert.ok(now && now !== "broken");
   assert.equal(now.rules, REVIEW_RULES);
@@ -409,7 +410,7 @@ test("#303: a saved part counts only under the current rules version", () => {
   const answer = { findings: [], usage: {}, claude: "9.9.9" };
   savePart(c, "h1", answer);
   assert.deepEqual(readPart(c, "h1"), answer);
-  const file = path.join(gitDir, "xenomoon-security", `${c.commit}.parts`, "h1.json");
+  const file = path.join(gitDir, "xenomoon-security", "parts", "h1.json");
   const parsed = /** @type {unknown} */ (JSON.parse(readFileSync(file, "utf8")));
   const v = /** @type {Record<string, unknown>} */ (parsed);
   assert.equal(v.rules, REVIEW_RULES);

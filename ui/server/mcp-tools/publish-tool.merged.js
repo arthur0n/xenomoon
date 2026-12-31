@@ -30,10 +30,11 @@ async function fetchHead(x, ctx, head) {
 
 /** The review part over a merged pull request with no work folder: the merged commit (`ctx.head`)
  * fetched (fetchHead) and the review part run in a temporary folder detached at it, removed after.
+ * A stop (#345) ends the fetch and the review; the temporary folder is still removed (calm).
  * @param {ChainPart} review the review part @param {import("./publish-parts.io.js").Run} run the
- *   runner of the git calls @returns {ChainPart} */
-export function mergedReview(review, run) {
-  const x = io(run);
+ *   runner of the git calls @param {AbortSignal} [signal] the publish's one stop @returns {ChainPart} */
+export function mergedReview(review, run, signal) {
+  const x = io(run, signal ? { signal } : {});
   return {
     name: "review",
     run: async (chain) => {
@@ -59,7 +60,7 @@ export async function reviewFirst(d, guard, ctx, names) {
   if (!p || !names.includes("review")) return null;
   const chain = /** @type {Record<string, unknown>} */ (/** @type {unknown} */ (ctx));
   const passed = p.done ? await p.done(chain) : false;
-  const res = passed ? null : await runChain([guard(mergedReview(p, d.adoptRun))], chain);
+  const res = passed ? null : await runChain([guard(mergedReview(p, d.adoptRun, d.signal))], chain, d.signal); // prettier-ignore
   if (res?.failed) return res;
   const kept = ctx.review;
   if (kept && kept.repo === ctx.child && (res?.ctx.reviewed ?? ctx.reviewed)) keepReview(d, String(ctx.issue), null); // prettier-ignore

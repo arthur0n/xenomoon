@@ -10,6 +10,12 @@
 // just-spawned agent before the server has acknowledged it.
 const RUNNING_GRACE_MS = 4000;
 
+/** The task id prefix of a running publish's line (the server's publish-runs.js, #345): the server
+ * owns its text ("part N of M"), so a refresh of the list changes it. */
+export const PUBLISH_TASK = "publish:";
+/** @param {string | undefined} taskId */
+export const isPublishTask = (taskId) => !!taskId && taskId.startsWith(PUBLISH_TASK);
+
 /** Reconcile the running strip against the server's authoritative live set (its
  * `runningByTask` map). Snapshot membership wins: a chip absent from it is dropped — the
  * stale-card fix, since a missed task_notification can no longer strand a chip — UNLESS it
@@ -35,10 +41,12 @@ export function foldRunningSnapshot(s, agents) {
     const a = byTool.get(r.id) ?? (r.taskId ? byTask.get(r.taskId) : undefined);
     if (a) {
       taken.add(a.toolUseId);
-      next.push({ ...r, taskId: a.taskId, background: a.background });
-    } else if (now - r.started < RUNNING_GRACE_MS) {
+      const desc = isPublishTask(a.taskId) ? a.desc : r.desc; // a publish's part is the server's text
+      next.push({ ...r, taskId: a.taskId, background: a.background, desc });
+    } else if (!isPublishTask(r.taskId) && now - r.started < RUNNING_GRACE_MS) {
       next.push(r); // spawned a beat ago — its task_started hasn't landed in the snapshot yet
     }
+    // A publish's line comes only from the server's list (#345): absent there, it ended, however new.
     // else: the authoritative set no longer holds it → drop the stale chip
   }
   for (const a of agents) {
@@ -68,6 +76,7 @@ function sameRunning(a, b) {
       x.id === y?.id &&
       x.taskId === y?.taskId &&
       x.background === y?.background &&
+      x.desc === y?.desc &&
       x.stopping === y?.stopping
     );
   });

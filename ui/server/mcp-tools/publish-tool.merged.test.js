@@ -12,7 +12,7 @@ const { HELD_LABEL_READ, NO_HELD_LABEL, fail, fakeRun, never, ok } = await impor
 const store = await import("../features/tasks/tasks-store.js");
 const { PART_ORDER } = await import("../features/tasks/publish-chain.js");
 const { makeParts } = await import("./publish-parts.js");
-const { makePublishTool } = await import("./publish-tool.js");
+const { publishTool } = await import("./publish-run-test-support.js");
 
 /** @typedef {import("../features/tasks/publish-chain.js").PartResult} PartResult */
 /** @typedef {import("../features/tasks/publish-chain.js").ChainPart} ChainPart */
@@ -58,7 +58,7 @@ function rig(o = {}) {
   const adoptRun = async (cmd, args) => (git.push(`${cmd} ${args.join(" ")}`), { code: o.git?.(args) ?? 0, stdout: "", stderr: "" }); // prettier-ignore
   const tree = { worktree: "/w/159", branch: "fix/159", head: HEAD, main: "/w/main" };
   const deps = { projectDir: scratch, locate: () => (o.tree === false ? GONE : tree), readWays: () => WAYS, readHowFar: () => /** @type {const} */ ("merged"), parts, publishDeps: readers(o.state ?? "MERGED"), adoptRun, now: () => NOW }; // prettier-ignore
-  const t = makePublishTool(() => {}, deps);
+  const t = publishTool(() => {}, deps);
   const call = async () => /** @type {{ content: { text: string }[] }} */ (await t.handler({ issue: 159, retry: undefined }, {})).content[0]?.text ?? ""; // prettier-ignore
   return { ran, git, ctxs, call };
 }

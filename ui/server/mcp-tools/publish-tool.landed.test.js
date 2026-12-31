@@ -14,7 +14,8 @@ const { HEAD, OLD, fakeRun, never, ok, fail } = await import("./publish-parts.fi
 const { makeParts } = await import("./publish-parts.js");
 const store = await import("../features/tasks/tasks-store.js");
 const { PART_ORDER } = await import("../features/tasks/publish-chain.js");
-const { makePublishTool, NEXT_DEPLOY_TEXT } = await import("./publish-tool.js");
+const { NEXT_DEPLOY_TEXT } = await import("./publish-tool.js");
+const { publishTool } = await import("./publish-run-test-support.js");
 
 const NOW = "2026-12-10T10:00:00.000Z";
 const RUN = "https://github.com/o/r/actions/runs/5";
@@ -74,7 +75,7 @@ function rig(o, answer) {
     publishDeps: { gh, git: () => "", ways: () => ways, repo: () => "o/r", config: () => null },
     now: () => NOW,
   };
-  const t = makePublishTool(() => {}, /** @type {never} */ (deps));
+  const t = publishTool(() => {}, /** @type {never} */ (deps));
   const call = async () => {
     const r = await t.handler({ retry: undefined, issue: 159 }, {});
     return /** @type {{ content: { text: string }[] }} */ (r).content[0]?.text ?? "";

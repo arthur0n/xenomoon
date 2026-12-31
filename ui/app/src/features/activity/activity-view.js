@@ -3,6 +3,7 @@
 // components hold the chip/agent picks and timers and call these.
 import { agentLabel, agentInitial, agentRole } from "../../core/agents.js";
 import { shortenPath } from "../../core/paths.js";
+import { isPublishTask } from "../../core/reducer.running.js";
 
 /** @typedef {import("../../../../lib/types.js").LogEntry} LogEntry */
 /** @typedef {import("../../core/state.js").RunningAgent} RunningAgent */
@@ -98,10 +99,11 @@ export function fmt(seconds) {
   return m ? `${m}m ${seconds % 60}s` : `${seconds}s`;
 }
 
-/** Drop chips past MAX_CHIP_AGE_MS; the same array when nothing is stale.
+/** Drop chips past MAX_CHIP_AGE_MS; the same array when nothing is stale. A publish's line stays
+ * as long as the server lists it (a publish may run longer, #345).
  * @param {RunningAgent[]} running @param {number} now @returns {RunningAgent[]} */
 export function sweepStale(running, now) {
-  const kept = running.filter((r) => now - r.started < MAX_CHIP_AGE_MS);
+  const kept = running.filter((r) => isPublishTask(r.taskId) || now - r.started < MAX_CHIP_AGE_MS);
   return kept.length === running.length ? running : kept;
 }
 
@@ -124,9 +126,10 @@ export const dropTask = (running, taskId) =>
 
 /** What a running chip shows; the description with the folders cut out (shortenPath).
  * @param {RunningAgent} r @param {import("../../core/paths.js").PathFolders} [folders]
- * @returns {{ label: string, desc: string, stopping: boolean, canStop: boolean }} */
+ * @returns {{ label: string, desc: string, stopping: boolean, canStop: boolean, stopTitle: string }} */
 export const chipView = (r, folders = {}) => ({
-  label: agentLabel(r.label),
+  label: isPublishTask(r.taskId) ? "Publish" : agentLabel(r.label),
+  stopTitle: isPublishTask(r.taskId) ? "Stop this publish" : "Stop this background agent",
   desc: shortenPath(r.desc, folders),
   stopping: Boolean(r.stopping),
   canStop: Boolean(r.background && r.taskId && !r.stopping),

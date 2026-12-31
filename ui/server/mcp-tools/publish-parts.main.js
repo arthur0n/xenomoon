@@ -8,6 +8,7 @@ import { clip, issueNum, part, refusalText, refused, refusedOrConflict } from ".
 import { lanes, reviewRecordOf, watchChecks } from "./publish-parts.pr.js";
 import { progressOf } from "./publish-progress.js";
 import { startHeldTests } from "./publish-parts.tests.js";
+import { issuekitOut, mayGoOut, mergeAfterStop } from "./publish-parts.out.js";
 
 /** @typedef {import("./publish-parts.io.js").Io} Io */
 /** @typedef {import("./publish-parts.io.js").PublishCtx} PublishCtx */
@@ -122,7 +123,7 @@ export async function inDetachedTree(x, mainDir, head, name, fn) {
 async function dropTree(x, mainDir, dir) {
   const git = async (/** @type {string[]} */ args) => {
     try {
-      return await x.run("git", args, { cwd: mainDir });
+      return await x.calm("git", args, { cwd: mainDir }); // also after a stop (#345)
     } catch {
       return { code: -1 };
     }
@@ -206,7 +207,11 @@ export function mergeMainPart(x, timeoutMs) {
       if (stop) return stop;
       const checks = await watchChecks(x, ctx.mainPr, ctx.mainDir, timeoutMs, { progress: progressOf(ctx), stage: "merge-main" }); // prettier-ignore
       if (!("ok" in checks)) return checks;
-      const r = await x.turn(ctx, "merge-main", ctx.mainDir, () => x.issuekit(["pr", "merge", String(ctx.mainPr), "--when-green", "--expect-head", String(ctx.mainHead)], ctx.mainDir)); // prettier-ignore
+      const pr = ctx.mainPr;
+      // #345: the check before the merge, without the branch head (--expect-head holds that one).
+      const r = await x.turn(ctx, "merge-main", ctx.mainDir, async () => (await mayGoOut(x, ctx, "merge-main")) ?? issuekitOut(x, ["pr", "merge", String(pr), "--when-green", "--expect-head", String(ctx.mainHead)], ctx.mainDir)); // prettier-ignore
+      if (!("code" in r)) return r;
+      if (x.stopped()) return mergeAfterStop(x, r, { pr, cwd: ctx.mainDir, what: "merge-main" });
       return r.code === 0 ? { ok: true } : refusedOrConflict("merge-main", r);
     },
     async (ctx) => (await x.prMerged(ctx.mainPr, ctx.mainDir)) || developLanded(x, ctx),

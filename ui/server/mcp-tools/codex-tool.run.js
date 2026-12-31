@@ -3,6 +3,7 @@
 // by the codex tool and the review-comments verdicts (pr-comments.verdicts.js).
 import { spawn as nodeSpawn } from "node:child_process";
 import { CODEX_COMPANION } from "../core/config.js";
+import { graceOf, killTree } from "../core/kill-tree.js";
 
 /** @typedef {(obj: import("../../lib/types.js").OutMsg) => void} Send */
 
@@ -43,13 +44,20 @@ export function taskArgs(tree, effort, prompt) {
  * and the run comes back as a failed run (non-zero code), like any other non-zero exit.
  * `spawn` is injected by tests only.
  * @param {string[]} args @param {Send} send @param {string} runId
- * @param {{ cwd: string, capMs: number, verb: string, signal?: AbortSignal, spawn?: typeof nodeSpawn }} opts
+ * A stop (#345) first runs the companion's `cancel` (codex-companion.mjs: `cancel [job-id]`,
+ * handleCancel), which finds the job by the run's own CODEX_COMPANION_SESSION_ID: Codex works on in
+ * a process of its own, so ending the companion alone does not end the work. Then (after it ended,
+ * at most CANCEL_MS; a failed or missing cancel changes nothing) the companion's process tree is
+ * ended (kill-tree.js); the answer comes once it is gone. The shared Codex process is never killed.
+ * @param {{ cwd: string, capMs: number, verb: string, signal?: AbortSignal, spawn?: typeof nodeSpawn, cancelMs?: number }} opts
  * @returns {Promise<{ code: number, stdout: string, stderr: string }>} */
 export function runCompanion(args, send, runId, opts) {
   return new Promise((resolve, reject) => {
-    const child = (opts.spawn ?? nodeSpawn)(process.execPath, [CODEX_COMPANION, ...args], {
+    const spawn = opts.spawn ?? nodeSpawn;
+    const env = { ...process.env, CODEX_COMPANION_SESSION_ID: `xenomoon-${runId}-${process.pid}-${Math.random().toString(36).slice(2)}` }; // prettier-ignore
+    const child = spawn(process.execPath, [CODEX_COMPANION, ...args], {
       cwd: opts.cwd,
-      env: process.env,
+      env,
       stdio: ["ignore", "pipe", "pipe"],
     });
     let stdout = "";
@@ -71,9 +79,15 @@ export function runCompanion(args, send, runId, opts) {
       child.kill("SIGKILL");
       reject(new Error(`Codex run exceeded ${opts.capMs / 60_000} minutes and was killed.`));
     }, opts.capMs);
+    /** @type {Promise<void>} */ let ending = Promise.resolve();
     const abort = () => {
       stderr += "\nthe run was aborted.";
-      child.kill("SIGKILL");
+      const pid = child.pid;
+      ending = cancelRun(spawn, env, opts).then(async () => {
+        // sameGroup: the shared broker the companion starts detached (its own group) is left.
+        if (pid) await killTree(pid, { graceMs: graceOf(opts.signal), sameGroup: true });
+        child.kill("SIGKILL"); // the root itself, in case ps could not see it
+      });
     };
     const stop = () => {
       clearInterval(beat);
@@ -88,7 +102,32 @@ export function runCompanion(args, send, runId, opts) {
     });
     child.on("close", (code) => {
       stop();
-      resolve({ code: code ?? 1, stdout, stderr });
+      void ending.then(() => {
+        resolve({ code: code ?? 1, stdout, stderr });
+      });
     });
+  });
+}
+
+/** How long the companion's `cancel` may take before the tree is ended anyway. */
+const CANCEL_MS = 10_000;
+
+/** The companion's `cancel` for this run's session (#345); settles when it ended (whatever its
+ * exit: a companion without the verb is the readiness check's to report, codex-check.js) or after
+ * `cancelMs`. @param {typeof nodeSpawn} spawn @param {NodeJS.ProcessEnv} env
+ * @param {{ cwd: string, cancelMs?: number }} opts @returns {Promise<void>} */
+function cancelRun(spawn, env, opts) {
+  return new Promise((resolve) => {
+    const c = spawn(process.execPath, [CODEX_COMPANION, "cancel", "--json"], { cwd: opts.cwd, env, stdio: "ignore" }); // prettier-ignore
+    const t = setTimeout(() => {
+      c.kill("SIGKILL");
+      resolve();
+    }, opts.cancelMs ?? CANCEL_MS);
+    const end = () => {
+      clearTimeout(t);
+      resolve();
+    };
+    c.on("error", end);
+    c.on("close", end);
   });
 }

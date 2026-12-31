@@ -18,6 +18,7 @@ import { cardIssue } from "../../../lib/question-preset.js";
 import { ACCEPT_REVIEW, DECLINE_REVIEW, cardShows, inRepo, mainOptions, mainTitle, pickLabel, reviewedOf } from "./tasks-store.wait.main.js"; // prettier-ignore
 import { packageCard, packageOptions, packagePick } from "./tasks-store.wait.package.js";
 import { recordsCard, recordsOptions, recordsPick } from "./tasks-store.wait.records.js";
+import { PARTS_WHY, partsCard, partsOptions, partsPick } from "./tasks-store.wait.parts.js";
 import { adoptCard, adoptOptions, adoptPick } from "./tasks-store.wait.adopt.js";
 import { acceptCard, acceptOptions, acceptPick } from "./tasks-store.wait.accept.js";
 import { isP0Card, nextP0, p0Answer, p0Card, p0Options, p0Shown, p0Told } from "./tasks-store.wait.p0.js"; // prettier-ignore
@@ -70,7 +71,7 @@ export function reviewFindings(review) {
  * A review of the develop → main pull request (#189): only "Merge as it is" and "Do not merge".
  * @param {WaitFlow} state @param {ProjectRules} [rules] @returns {WaitOption[]} */
 export function waitOptions(state, rules = {}) {
-  const pkg = packageOptions(state) ?? recordsOptions(state) ?? adoptOptions(state, rules) ?? acceptOptions(state); // prettier-ignore
+  const pkg = packageOptions(state) ?? recordsOptions(state) ?? partsOptions(state) ?? adoptOptions(state, rules) ?? acceptOptions(state); // prettier-ignore
   if (pkg) return pkg;
   const review = reviewOf(state);
   const main = mainOptions(review);
@@ -112,6 +113,7 @@ export const pickBase = (list, pick) =>
     ? { list: grantFixRound(list, pick.issue), to: "fix" }
     : (packagePick(list, pick) ??
       recordsPick(list, pick) ??
+      partsPick(list, pick) ??
       adoptPick(list, pick) ??
       acceptPick(list, pick) ?? { list, to: pick.to });
 
@@ -260,6 +262,8 @@ function cardShown(key, state) {
   if (pkg) return { ...pkg, why: WAIT_WHY.package };
   const rec = recordsCard(key, state);
   if (rec) return { ...rec, why: WAIT_WHY.records };
+  const parts = partsCard(key, state);
+  if (parts) return { ...parts, why: PARTS_WHY };
   const adopt = adoptCard(key, state);
   if (adopt) return { ...adopt, why: WAIT_WHY.adopt };
   const accept = acceptCard(key, state); // its why is the agent's: the problems named (#240)

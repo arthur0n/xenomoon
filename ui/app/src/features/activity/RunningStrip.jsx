@@ -39,7 +39,7 @@ function RunningChip({ r, now, folders, onStop }) {
         <button
           className="chip-stop"
           type="button"
-          title="Stop this background agent"
+          title={v.stopTitle}
           onClick={() => {
             onStop(r);
           }}

@@ -11,8 +11,10 @@ import { reviewFindings } from "../features/tasks/tasks-store.wait.js";
 import { DEFAULT_DEVELOP } from "../../lib/ways-of-working.js";
 import { keptFindings, readSentToFix } from "./codex-tool.pr-recheck.js";
 import { progressOf } from "./publish-progress.js";
+import { askLine, readAsk, readPartLine } from "../cli/security-review.ask.js";
 import { clip, issueNum, mergedAtHead, parseJson, part, refusalText, refused, refusedOrConflict } from "./publish-parts.io.js"; // prettier-ignore
 import { startHeldTests } from "./publish-parts.tests.js";
+import { headOf, issuekitOut, mayGoOut, mergeAfterStop, outward, pushAfterStop } from "./publish-parts.out.js"; // prettier-ignore
 
 /** @typedef {import("./publish-parts.io.js").Io} Io */
 /** @typedef {import("./publish-parts.io.js").PublishCtx} PublishCtx */
@@ -47,6 +49,29 @@ export function pushArgs(out, branch) {
  * call's progress line shows the time spent ("push: 2 min"), renewed every 30 s. A review took
  * 32 to 211 seconds in the measured runs (#255). */
 export const SECURITY_REVIEW_MS = 0;
+/** The push part's stop when the review asks the owner first (#345, more than 50 parts): its text
+ * is the review's fixed ask line (readAsk); the tool opens the parts card. */
+export const PARTS_ASK_CODE = "parts-ask";
+/** The push part's stop when the owner said "Do not review now" for this commit (#345). */
+export const PARTS_NO_CODE = "parts-no";
+
+/** The security review of the branch head `want` before the push, or null when it passed. Its
+ * "part N of M" lines go to the call's progress as they come; the parts card (#345): the owner's
+ * yes for `want` adds `--owner-yes`, his no runs no review, and the review's ask stops the part.
+ * @param {Io} x @param {import("./publish-parts.io.js").PublishCtx} ctx @param {string} want
+ * @returns {Promise<import("../features/tasks/publish-chain.js").PartResult | null>} */
+async function securityReviewOf(x, ctx, want) {
+  const said = want ? x.out?.partsAnswer?.(ctx, want) : undefined;
+  if (said === "no") return { blocked: PARTS_NO_CODE, text: `The owner said not to review the ${want.slice(0, 12)} commit in all its parts now, so nothing was reviewed or pushed` }; // prettier-ignore
+  const yes = said === "yes" ? ["--owner-yes", want] : [];
+  const onLine = (/** @type {string} */ l) => {
+    if (readPartLine(l)) progressOf(ctx)?.count("push", l.trim());
+  };
+  const s = await x.issuekit(["security-review", ctx.branch, ...yes], ctx.worktree, SECURITY_REVIEW_MS, onLine); // prettier-ignore
+  const ask = s.code !== 0 ? readAsk(s.stderr) : null;
+  if (ask) return { blocked: PARTS_ASK_CODE, text: askLine(ask.parts, ask.commit) };
+  return s.code !== 0 ? { blocked: "security-review", text: refusalText(s) } : null;
+}
 
 /** push: done when origin's branch holds the local head (or the branch's pull request is merged
  * at that head, its branch deleted); else `issuekit security-review <branch>` (#255: the review of
@@ -58,18 +83,21 @@ export function pushPart(x) {
   return part(
     "push",
     async (ctx) => {
-      const s = await x.issuekit(["security-review", ctx.branch], ctx.worktree, SECURITY_REVIEW_MS); // prettier-ignore
-      if (s.code !== 0) return { blocked: "security-review", text: refusalText(s) };
+      const ref = `refs/heads/${ctx.branch}`;
+      const want = await headOf(x, ctx.worktree, ref); // the head the review reads (#345)
+      const stop = await securityReviewOf(x, ctx, want);
+      if (stop) return stop;
       const r = await x.issuekit(["push-check", ctx.branch, "--issue", issueNum(ctx)], ctx.worktree); // prettier-ignore
       if (r.code !== 0) return refusedOrConflict("push", r);
       if (r.stdout.includes("ready for the owner")) return { blocked: "push-owner", text: clip(r.stdout.slice(r.stdout.indexOf("PASS"))) }; // prettier-ignore
       if (r.stdout.includes("nothing to publish")) return { ok: true };
       const args = pushArgs(r.stdout, ctx.branch);
       if (!args) return { blocked: "push-unread", text: clip(`push-check printed no push for ${ctx.branch}:\n${r.stdout}`) }; // prettier-ignore
-      const p = await x.turn(ctx, "push", ctx.worktree, () => x.run("git", args, { cwd: ctx.worktree })); // prettier-ignore
-      return p.code === 0
-        ? { ok: true, facts: { pushed: { branch: ctx.branch, remote: args.at(-2) } } }
-        : refused("push", p);
+      const remote = String(args.at(-2));
+      const p = await x.turn(ctx, "push", ctx.worktree, async () => (await mayGoOut(x, ctx, "push", { cwd: ctx.worktree, ref, want })) ?? outward(x, "git", args, { cwd: ctx.worktree })); // prettier-ignore
+      if (!("code" in p)) return p;
+      if (x.stopped()) return pushAfterStop(x, ctx, p, { remote, want });
+      return p.code === 0 ? { ok: true, facts: { pushed: { branch: ctx.branch, remote } } } : refused("push", p); // prettier-ignore
     },
     async (ctx) => {
       const local = await x.gitOut(["rev-parse", "HEAD"], ctx.worktree);
@@ -107,7 +135,12 @@ const headReadMs = (x, ctx) => (ctx.treeHead ? headLeft(x, ctx) : undefined);
 export async function waitForHead(x, ctx, target, seen = "") {
   let last = seen;
   let read = !seen;
-  for (let left = headLeft(x, ctx); left > 0; left = headLeft(x, ctx), read = !read) {
+  for (
+    let left = headLeft(x, ctx);
+    left > 0 && !x.stopped();
+    left = headLeft(x, ctx), read = !read
+  ) {
+    // prettier-ignore
     if (!read) {
       await x.sleep(Math.min(HEAD_POLL_MS, left));
       continue;
@@ -376,8 +409,9 @@ export function ciWaitPart(x, timeoutMs) {
     const pr = ctx.pr;
     /** @returns {Promise<PartResult | null>} */
     const mergedHere = async () => ((await x.prMergedAt(pr, ctx.head, ctx.worktree)) ? { ok: true, note: `pull request #${pr} is already merged at this commit; its checks do not count` } : null); // prettier-ignore
+    // A stop wins over "already merged" (#345): a stopped wait ends here, not in the merged read.
     const end = async (/** @type {PartResult} */ r) =>
-      "ok" in r ? r : ((await mergedHere()) ?? r);
+      "ok" in r || x.stopped() ? r : ((await mergedHere()) ?? r);
     const early = await mergedHere();
     if (early) return early;
     const sha = reviewPassedAtHead(ctx) ? ctx.head : undefined;
@@ -417,14 +451,21 @@ export function mergePart(x) {
  * naming how that commit comes into the issue's folder; open or unreadable → `issuekit pr merge`.
  * @param {Io} x @param {PublishCtx} ctx @returns {Promise<PartResult>} */
 async function mergeInTurn(x, ctx) {
+  if (x.stopped())
+    return { blocked: "stopped", text: "Stopped before the merge: nothing went out." }; // a stop wins over "already merged" (#345)
   const v = await x.prMergeView(ctx.pr, ctx.worktree);
   if (mergedAtHead(v, ctx.head)) return { ok: true };
   const head = String(ctx.head);
   if (v?.state === "MERGED")
     return { blocked: "merge-other-commit", text: `Pull request #${ctx.pr} was merged at commit ${String(v.headRefOid).slice(0, 12)}, not at the reviewed commit ${head.slice(0, 12)}. Bring that commit into the issue's folder (a sub-agent runs \`git fetch origin refs/pull/${ctx.pr}/head\` and \`git merge --ff-only FETCH_HEAD\` there), then call publish again: its new head is reviewed` }; // prettier-ignore
-  const r = await x.issuekit(["pr", "merge", String(ctx.pr), "--when-green", "--expect-head", head], ctx.worktree); // prettier-ignore
+  // #345: the check before the merge, never for one merged at the reviewed commit (above, and the done check).
+  const no = await mayGoOut(x, ctx, "merge", { cwd: ctx.worktree, ref: "HEAD", want: head });
+  if (no) return no;
+  const r = await issuekitOut(x, ["pr", "merge", String(ctx.pr), "--when-green", "--expect-head", head], ctx.worktree); // prettier-ignore
+  const facts = { merged: { branch: ctx.branch, sha: head } };
+  if (x.stopped()) return mergeAfterStop(x, r, { pr: Number(ctx.pr), cwd: ctx.worktree, what: "merge" }, facts); // prettier-ignore
   if (r.code !== 0) return refusedOrConflict("merge", r);
-  return { ok: true, facts: { merged: { branch: ctx.branch, sha: head } } };
+  return { ok: true, facts };
 }
 
 /** The develop and main branch names of the project. @param {PublishCtx} ctx */

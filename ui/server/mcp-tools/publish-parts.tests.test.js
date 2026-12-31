@@ -2,7 +2,17 @@
 // and a fake clock: no gh, no timers, nothing created on GitHub.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { HEAD, ctxOf, fail, fakeClock, ok, parts } from "./publish-parts.fixture.js";
+import {
+  HEAD,
+  ctxOf,
+  fail,
+  fakeClock,
+  fakeRun,
+  never,
+  ok,
+  parts,
+} from "./publish-parts.fixture.js";
+import { makeParts } from "./publish-parts.js";
 import { TESTS_START_MS, TESTS_POLL_MS } from "./publish-parts.tests.js";
 
 /** @typedef {import("./publish-parts.js").RunOut} RunOut */
@@ -57,6 +67,25 @@ test("ci-wait (#256): held, the pull request has the label but no run on the rev
   assert.deepEqual(
     c.keys().filter((x) => x.startsWith("gh pr edit")),
     [REMOVE, ADD],
+  );
+});
+
+test("ci-wait (#345 C2): a stop while the label is taken off → it is not put back (that would start a run), the answer names the command", async () => {
+  const ac = new AbortController();
+  const f = fakeRun([[MERGED, OPEN_VIEW], [LABEL, ok("{}")], [RUNS, NO_RUN], [VIEW, prView([{ name: "run-tests" }])], [REMOVE, ok()], [ADD, ok()], [WATCH, ok()]]); // prettier-ignore
+  /** @type {import("./publish-parts.io.js").Run} */
+  const run = async (cmd, args, opts) => {
+    const out = await f.run(cmd, args, opts);
+    if (args.join(" ") === REMOVE.slice(3)) ac.abort();
+    return out;
+  };
+  const p = makeParts({ run, review: never, waitForRunId: never, signal: ac.signal });
+  const r = /** @type {{ blocked?: string, text?: string }} */ (await p["ci-wait"]?.run(/** @type {any} */ (reviewed()))); // prettier-ignore
+  assert.equal(r.blocked, "stopped");
+  assert.match(String(r.text), /no test run was started; the label is now off the pull request\. Put it back with /); // prettier-ignore
+  assert.equal(
+    f.calls.some((c) => c.startsWith(ADD)),
+    false,
   );
 });
 

@@ -8,13 +8,16 @@ import { resolveCommand } from "../cli/issuekit-plumb.resolve.js";
 import { holderText, withTurn } from "../cli/repo-turn.js";
 import { progressOf } from "./publish-progress.js";
 import { ghTestRefusal } from "../cli/gh-test-guard.js";
+import { killOnStop, stopSleep } from "../core/kill-tree.js";
 
 /** @typedef {import("../features/tasks/publish-chain.js").ChainPart} ChainPart */
 /** @typedef {import("../features/tasks/publish-chain.js").ChainCtx} ChainCtx */
 /** @typedef {import("../features/tasks/publish-chain.js").PartResult} PartResult */
-/** `timedOut`: the time limit stopped the process. @typedef {{ code: number, stdout: string, stderr: string, timedOut?: boolean }} RunOut */
-/** One child process, no shell, with a time limit (`timeoutMs`, else RUN_TIMEOUT_MS).
- * @typedef {(cmd: string, args: string[], opts: { cwd: string, timeoutMs?: number }) => Promise<RunOut>} Run */
+/** `timedOut`: the time limit stopped the process; `stopped`: the stop signal ended it and its tree (#345).
+ * @typedef {{ code: number, stdout: string, stderr: string, timedOut?: boolean, stopped?: boolean }} RunOut */
+/** One child process, no shell, with a time limit (`timeoutMs`, else RUN_TIMEOUT_MS); `signal`: the stop.
+ * `onLine` (#345): each whole line of its stdout as it comes (the review's "part N of M").
+ * @typedef {(cmd: string, args: string[], opts: { cwd: string, timeoutMs?: number, signal?: AbortSignal, onLine?: (line: string) => void }) => Promise<RunOut>} Run */
 /**
  * What the tool passes in, and what the parts add. `projectDir` holds the project's settings;
  * `mainDir` is the main code checkout, where every git / gh read and the main-checkout verbs
@@ -44,21 +47,38 @@ import { ghTestRefusal } from "../cli/gh-test-guard.js";
 
 /** Milliseconds one child process may take before it is stopped. */
 export const RUN_TIMEOUT_MS = 180_000;
+/** Milliseconds a push or merge already running may still take after a stop before it is ended (#345). */
+export const LATE_MS = 60_000;
 /** The most characters of a verb's own output a blocked text carries. */
 export const TEXT_CAP = 1200;
 
-/** The real runner: no shell, the time limit, the process env without a terminal prompt.
+/** What a run answers when the stop came before it started. */
+const NOT_STARTED = { code: 1, stdout: "", stderr: "stopped before it started", stopped: true };
+
+/** The real runner: no shell, the time limit, the process env without a terminal prompt. A stop
+ * (`signal`, #345) ends the child's whole tree (kill-tree.js) and answers `stopped`, never `timedOut`.
  * @type {Run} */
-export function defaultRun(cmd, args, { cwd, timeoutMs = RUN_TIMEOUT_MS }) {
+export function defaultRun(cmd, args, { cwd, timeoutMs = RUN_TIMEOUT_MS, signal, onLine }) {
   return new Promise((resolve) => {
     const env = { ...process.env, GIT_TERMINAL_PROMPT: "0" };
     const refused = ghTestRefusal(cmd, args, env); // a test never writes to the real GitHub
     if (refused) throw new Error(refused);
-    const child = spawn(cmd, args, { cwd, env, timeout: timeoutMs, stdio: ["ignore", "pipe", "pipe"] }); // prettier-ignore
+    if (signal?.aborted) {
+      resolve({ ...NOT_STARTED });
+      return;
+    }
+    // detached: a process group of its own, so a stop also finds a descendant whose parent already exited (kill-tree.js)
+    const child = spawn(cmd, args, { cwd, env, timeout: timeoutMs, detached: true, stdio: ["ignore", "pipe", "pipe"] }); // prettier-ignore
+    const hook = killOnStop(child, signal, { ownGroup: true });
     let stdout = "";
     let stderr = "";
+    let seen = 0; // how much of stdout went to onLine, whole lines only
     child.stdout.on("data", (d) => {
       stdout += String(d);
+      if (!onLine) return;
+      const end = stdout.lastIndexOf("\n") + 1;
+      if (end > seen) for (const l of stdout.slice(seen, end).split("\n").slice(0, -1)) onLine(l);
+      seen = Math.max(seen, end);
     });
     child.stderr.on("data", (d) => {
       stderr += String(d);
@@ -66,12 +86,19 @@ export function defaultRun(cmd, args, { cwd, timeoutMs = RUN_TIMEOUT_MS }) {
     child.on("error", (e) => {
       resolve({ code: 1, stdout, stderr: stderr || e.message });
     });
-    child.on("close", (code, signal) => {
-      if (!signal) {
+    child.on("close", (code, sig) => {
+      hook.off();
+      if (hook.stopped()) {
+        void hook.gone().then(() => {
+          resolve({ code: code ?? 1, stdout, stderr: `${stderr}\nstopped`, stopped: true });
+        });
+        return;
+      }
+      if (!sig) {
         resolve({ code: code ?? 1, stdout, stderr });
         return;
       }
-      const stop = `\nstopped by ${signal} (time limit ${timeoutMs / 1000} s)`;
+      const stop = `\nstopped by ${sig} (time limit ${timeoutMs / 1000} s)`;
       resolve({ code: code ?? 1, stdout, stderr: stderr + stop, timedOut: true });
     });
   });
@@ -118,18 +145,26 @@ export function parseJson(s) {
 
 /** The clock and the sleep of the waits (#163); tests pass fakes. The real clock is monotonic
  * (performance.now): a wall clock set back gives no time back to a deadline. `turn`: the seams of
- * the wait for the repo's turn (#271, repo-turn.js).
- * @typedef {{ now?: () => number, sleep?: (ms: number) => Promise<void>,
+ * the wait for the repo's turn (#271, repo-turn.js). `signal`: the publish's one stop (#345): every
+ * run, sleep and wait for the turn ends on it. `out`: the reads a write that goes out asks first
+ * (publish-parts.out.js); `lateMs`: how long a push or merge may still run after a stop.
+ * @typedef {{ now?: () => number, sleep?: (ms: number) => Promise<void>, signal?: AbortSignal,
+ *   out?: import("./publish-parts.out.js").OutReads, lateMs?: number,
  *   turn?: import("../cli/repo-turn.js").TurnDeps<(ms: number) => Promise<void>> }} Clock */
-/** @param {number} ms */
-const realSleep = (ms) => new Promise((r) => void setTimeout(r, ms));
 
-/** The parts' readers and writers over one runner. @param {Run} run @param {Clock} [clock] */
-export function io(run, clock = {}) {
-  /** `timeoutMs`: the verb's own limit (default RUN_TIMEOUT_MS).
-   * @param {string[]} args @param {string} cwd @param {number} [timeoutMs] */
-  const issuekit = (args, cwd, timeoutMs) =>
-    run(process.execPath, [ISSUEKIT, ...args], timeoutMs === undefined ? { cwd } : { cwd, timeoutMs }); // prettier-ignore
+/** The parts' readers and writers over one runner. `calm`: the runner WITHOUT the stop, for what
+ * must still run after one (a temp worktree's removal, a test label put back, #345).
+ * @param {Run} base @param {Clock} [clock] */
+export function io(base, clock = {}) {
+  const { signal } = clock;
+  /** @type {Run} */
+  const run = signal ? (cmd, args, opts) => base(cmd, args, { signal, ...opts }) : base;
+  const calm = base;
+  const stopped = () => !!signal?.aborted;
+  /** `timeoutMs`: the verb's own limit (default RUN_TIMEOUT_MS); `onLine`: its stdout line by line.
+   * @param {string[]} args @param {string} cwd @param {number} [timeoutMs] @param {(line: string) => void} [onLine] */
+  const issuekit = (args, cwd, timeoutMs, onLine) =>
+    run(process.execPath, [ISSUEKIT, ...args], { cwd, ...(timeoutMs === undefined ? {} : { timeoutMs }), ...(onLine ? { onLine } : {}) }); // prettier-ignore
   /** gh's JSON answer, or null when gh failed or printed something else. `timeoutMs`: the
    * read's own limit (default RUN_TIMEOUT_MS).
    * @param {string[]} args @param {string} cwd @param {number} [timeoutMs] @returns {Promise<unknown>} */
@@ -185,7 +220,9 @@ export function io(run, clock = {}) {
     return r.code === 0 && r.stdout.trim() ? { repo: r.stdout.trim() } : { out: r };
   };
   const now = clock.now ?? (() => performance.now());
-  const sleep = clock.sleep ?? realSleep;
+  const given = clock.sleep;
+  /** @param {number} ms */
+  const sleep = (ms) => (stopped() ? Promise.resolve() : given ? given(ms) : stopSleep(ms, signal)); // prettier-ignore
   /** Run `fn`, a git part's write in `cwd` (push, merge, cleanup), holding the repo's turn (#271):
    * a commit or another publish in the same repo goes first, and while it does the part's live
    * line names it. @template T @param {PublishCtx} ctx @param {string} what the part's name
@@ -193,11 +230,14 @@ export function io(run, clock = {}) {
   const turn = (ctx, what, cwd, fn) =>
     withTurn(cwd, { issue: ctx.issue, what: `publish ${what}` }, fn, {
       ...clock.turn,
+      ...(signal ? { signal } : {}),
       onWait: (h) => {
         progressOf(ctx)?.count(what, `waiting for the repo's turn: ${holderText(h)} holds it`);
       },
     });
-  return { run, issuekit, ghJson, prOf, prOfBranch, gitOut, prMerged, prMergeView, prMergedAt, repoOf, now, sleep, turn }; // prettier-ignore
+  const out = clock.out ?? null;
+  const lateMs = clock.lateMs ?? LATE_MS;
+  return { run, calm, stopped, signal, out, lateMs, issuekit, ghJson, prOf, prOfBranch, gitOut, prMerged, prMergeView, prMergedAt, repoOf, now, sleep, turn }; // prettier-ignore
 }
 
 /** The fields of the merged reads. */

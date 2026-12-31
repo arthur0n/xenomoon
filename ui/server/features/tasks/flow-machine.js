@@ -373,6 +373,10 @@ const ADOPT_ENDS = new Set(["waiting-proof", "proof", DONE]);
  * (enter's carries, overBudget). @param {WaitFlow} next */
 export function dropCardAnswers(next) {
   for (const k of /** @type {const} */ (["packageAsk", "packageYes", "packageNo", "recordsAsk", "recordsYes", "recordsNo"])) delete next[k]; // prettier-ignore
+  // The parts card (#345, tasks-store.wait.parts.js): its answer holds only back at Publish, where
+  // the pick lands; it names its commit, so a new commit asks again. Any other step drops it.
+  const parts = /** @type {{ partsAsk?: { said?: string } }} */ (next);
+  if (!(parts.partsAsk?.said && next.at === "publish")) delete parts.partsAsk;
 }
 
 /** The owner's answer on a package wait card (#179) across move `m`: every move clears the asked

@@ -15,7 +15,10 @@ import { str, verbRepos } from "./issuekit-lib.js";
 import { ownListRepoNames } from "../../lib/github-context.js";
 import { commitOf, countText, exemptWhy, gitIn, openHighs, readRecord, recordPath, REVIEW_RULES, reviewCommand, SEVERITIES } from "./security-review.js"; // prettier-ignore
 import { runReview } from "./security-review.run.js";
+import { ASK_ABOVE, askLine, ownerYesRefusal, partLine } from "./security-review.ask.js";
 import { spawnClaude } from "./security-review.spawn.js";
+import { stopWithProcess } from "./security-review.clone.js";
+import { takeReviewLock } from "./security-review.lock.js";
 
 /** @typedef {import("./security-review.js").GitRun} GitRun */
 /** @typedef {import("./security-review.js").ReviewRecord} ReviewRecord */
@@ -23,7 +26,9 @@ import { spawnClaude } from "./security-review.spawn.js";
 /** What the command reads and starts; tests pass fakes. `target(branch, remote)`: the target
  * branch name.
  * @typedef {{ git: GitRun, runClaude: ClaudeRunner, env: Record<string, string | undefined>,
- *   now: () => Date, target: (branch: string, remote: string) => string, makeTemp?: () => string }} CliDeps */
+ *   now: () => Date, target: (branch: string, remote: string) => string, makeTemp?: () => string,
+ *   tempRoot?: string, signal?: AbortSignal, ownerYes?: string, askAbove?: number, onPart?: (n: number, m: number) => void,
+ *   lock?: import("./security-review.lock.js").LockDeps }} CliDeps */
 /** @typedef {{ code: 0 | 1, lines: string[] }} CliOut */
 
 /** The most characters of a reason the file keeps. */
@@ -46,6 +51,19 @@ function report(rec, file, branch) {
 /** @param {string} why @param {string} branch @returns {CliOut} */
 const unfinished = (why, branch) => ({ code: 1, lines: [`STOP — the security review did not finish: ${why}. No result was saved and nothing may be pushed: run \`${reviewCommand(branch)}\` again later.`] }); // prettier-ignore
 
+/** The stop of a review with more than ASK_ABOVE parts to run (#345): nothing saved, no Claude,
+ * the command with the owner's yes, and the fixed line the publish side reads (readAsk).
+ * @param {number} parts @param {string} commit @param {string} branch @param {number} above the
+ * limit in use @returns {CliOut} */
+const askOut = (parts, commit, branch, above) => ({
+  code: 1,
+  lines: [
+    `STOP — the security review of ${commit.slice(0, 7)} has ${parts} parts to run, more than ${above}: the owner is asked first. Claude was not started, nothing was saved and nothing may be pushed.`, // prettier-ignore
+    `With the owner's yes (only the owner's counts, for this commit only): \`${reviewCommand(branch)} --owner-yes ${commit}\``, // prettier-ignore
+    askLine(parts, commit),
+  ],
+});
+
 /** Write `reason` on finding `id` of the commit's file. @param {string} file @param {ReviewRecord} rec
  * @param {string} id @param {string} reason @param {string} branch @returns {CliOut} */
 function writeReason(file, rec, id, reason, branch) {
@@ -59,12 +77,18 @@ function writeReason(file, rec, id, reason, branch) {
 }
 
 /** Review the commit of `branch` (HEAD when ""), or with `finding` write its reason.
- * @param {CliDeps} deps @param {string} branch @param {{ finding?: string, reason?: string }} [opts]
- * @returns {Promise<CliOut>} */
+ * `ownerYes` (#345): the owner's yes to review more than 50 parts, for exactly this commit.
+ * @param {CliDeps} deps @param {string} branch
+ * @param {{ finding?: string, reason?: string, ownerYes?: string }} [opts] @returns {Promise<CliOut>} */
 export async function securityReview(deps, branch, opts = {}) {
   const { git } = deps;
   const commit = commitOf(git, branch ? `refs/heads/${branch}` : "HEAD");
   if (!commit) return { code: 1, lines: [`STOP — ${branch ? `the branch ${branch}` : "HEAD"} could not be read as a commit.`] }; // prettier-ignore
+  if (opts.ownerYes !== undefined) {
+    const no = ownerYesRefusal(opts.ownerYes, commit);
+    if (no) return { code: 1, lines: [no] };
+    deps = { ...deps, ownerYes: opts.ownerYes };
+  }
   const file = recordPath(git, commit);
   const rec = file ? readRecord(file, commit) : "broken";
   if (rec === "broken") return { code: 1, lines: [`STOP — the private file of ${commit.slice(0, 7)} (${file || "git folder"}) cannot be read; delete it and review again.`] }; // prettier-ignore
@@ -135,25 +159,44 @@ async function review(deps, branch, commit, file, saved) {
   if (why) return { code: 0, lines: [`security review of ${commit.slice(0, 7)}: not needed (${why}); Claude was not started. PASS.`] }; // prettier-ignore
   const t = targetOf(deps, name, remote, commit);
   if ("why" in t) return unfinished(t.why, branch);
-  const { target, targetCommit, base } = t;
   if (saved && sameComparison(saved, t)) return report(saved, file, branch);
-  const at = deps.now().toISOString();
-  const names = git(["diff", "--name-only", base, commit]);
+  const names = git(["diff", "--name-only", t.base, commit]);
   if (names.status !== 0) return unfinished("git could not read the diff against the target", branch); // prettier-ignore
+  // One review per commit (#345): the lock first; a review that ran meanwhile left its result.
+  const lock = takeReviewLock(file, commit, deps.lock);
+  if ("holder" in lock) return { code: 1, lines: [`STOP — a security review of ${commit.slice(0, 7)} runs already (pid ${lock.holder.pid}, since ${lock.holder.since}). Nothing was started; when it ends, run \`${reviewCommand(branch)}\` again: its saved result is used.`] }; // prettier-ignore
+  try {
+    const done = readRecord(file, commit);
+    if (done && done !== "broken" && sameComparison(done, t)) return report(done, file, branch);
+    return await fresh(deps, { branch, commit, file, remote, t, any: names.out.trim() !== "" });
+  } finally {
+    lock.release();
+  }
+}
+
+/** Claude's review of the commit (none on an empty diff), saved, and its report.
+ * @param {CliDeps} deps
+ * @param {{ branch: string, commit: string, file: string, remote: string, t: { target: string, targetCommit: string, base: string }, any: boolean }} o
+ * @returns {Promise<CliOut>} */
+async function fresh(deps, { branch, commit, file, remote, t, any }) {
+  const { target, targetCommit, base } = t;
+  const at = deps.now().toISOString();
   // An empty net diff (a change and its full revert) is a finished review with no findings, saved
   // like any other, so the push gate accepts it.
-  const rec = names.out.trim()
+  const rec = any
     ? await claudeRecord(deps, { commit, base, target, targetCommit, gitDir: path.dirname(path.dirname(file)) }, at) // prettier-ignore
     : { commit, target: targetCommit, targetBranch: target, base, rules: REVIEW_RULES, at, claude: "", usage: {}, findings: [], noRun: `the diff against ${remote}/${target} is empty; Claude was not started` }; // prettier-ignore
   if (typeof rec === "string") return unfinished(rec, branch);
+  if ("ask" in rec) return askOut(rec.ask, commit, branch, deps.askAbove ?? ASK_ABOVE);
   if (!saveFile(path.dirname(file), path.basename(file), `${JSON.stringify(rec, null, 2)}\n`))
     return { code: 1, lines: [`STOP — ${file} could not be written; nothing may be pushed.`] };
   return report(rec, file, branch);
 }
 
-/** The record of Claude's finished review, or why it did not finish.
+/** The record of Claude's finished review, why it did not finish, or the parts to run when the
+ * owner is asked first (#345).
  * @param {CliDeps} deps @param {Parameters<typeof runReview>[1]} c @param {string} at
- * @returns {Promise<ReviewRecord | string>} */
+ * @returns {Promise<ReviewRecord | string | { ask: number }>} */
 async function claudeRecord(deps, c, at) {
   /** @type {Awaited<ReturnType<typeof runReview>>} */ let r;
   try {
@@ -161,7 +204,7 @@ async function claudeRecord(deps, c, at) {
   } catch (e) {
     return e instanceof Error ? e.message : String(e);
   }
-  if (!r.ok) return r.why;
+  if (!r.ok) return "ask" in r && typeof r.ask === "number" ? { ask: r.ask } : r.why;
   return { commit: c.commit, target: c.targetCommit, targetBranch: c.target, base: c.base, rules: REVIEW_RULES, at, claude: r.claude, usage: r.usage, findings: r.findings, ...(r.parts > 1 ? { parts: r.parts } : {}) }; // prettier-ignore
 }
 
@@ -182,15 +225,16 @@ function realTarget(git, flags, branch, remote) {
   return head.slice(remote.length + 1);
 }
 
-/** `issuekit security-review [branch] [--finding <id> --reason "<text>"]`.
+/** `issuekit security-review [branch] [--owner-yes <commit>] [--finding <id> --reason "<text>"]`.
  * @param {string[]} pos @param {import("./issuekit-lib.js").Flags} flags */
 export async function cmdSecurityReview(pos, flags) {
   enterCodeFolder();
   const git = gitIn(process.cwd());
   /** @type {CliDeps} */
-  const deps = { git, runClaude: spawnClaude, env: process.env, now: () => new Date(), target: (b, r) => realTarget(git, flags, b, r) }; // prettier-ignore
+  const deps = { git, runClaude: spawnClaude, env: process.env, now: () => new Date(), target: (b, r) => realTarget(git, flags, b, r), signal: stopWithProcess(), onPart: (n, m) => { console.log(partLine(n, m)); } }; // prettier-ignore
   const finding = str(flags.finding);
-  const out = await securityReview(deps, pos[0] ?? "", finding === undefined ? {} : { finding, reason: str(flags.reason) ?? "" }); // prettier-ignore
+  const yes = flags["owner-yes"] === undefined ? {} : { ownerYes: str(flags["owner-yes"]) ?? "" };
+  const out = await securityReview(deps, pos[0] ?? "", finding === undefined ? yes : { finding, reason: str(flags.reason) ?? "" }); // prettier-ignore
   for (const l of out.lines) (out.code ? console.error : console.log)(l);
   if (out.code) process.exit(1);
 }

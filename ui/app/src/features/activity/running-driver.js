@@ -9,6 +9,7 @@ import {
   dropTask,
   STOP_FALLBACK_MS,
 } from "./activity-view.js";
+import { isPublishTask } from "../../core/reducer.running.js";
 
 /** @typedef {import("../../core/state.js").RunningAgent} RunningAgent */
 /** @typedef {import("../../core/state.js").State} State */
@@ -83,6 +84,7 @@ export function makeRunningDriver(deps) {
       const { taskId } = req;
       send(req.message);
       setRunning((running) => markStopping(running, r.id));
+      if (isPublishTask(taskId)) return; // the server's list drops a publish when it has ended (#345)
       const handle = deps.setTimeout(() => {
         fallbacks.delete(taskId);
         if (!disposed) setRunning((running) => dropTask(running, taskId));

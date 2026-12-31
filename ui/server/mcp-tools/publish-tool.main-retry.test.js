@@ -11,7 +11,7 @@ const scratch = testTempDir("xeno-publish-main-retry-");
 process.env.GAME_DIR = scratch;
 const store = await import("../features/tasks/tasks-store.js");
 const { PART_ORDER } = await import("../features/tasks/publish-chain.js");
-const { makePublishTool } = await import("./publish-tool.js");
+const { publishTool } = await import("./publish-run-test-support.js");
 
 /** @typedef {import("../features/tasks/publish-chain.js").PartResult} PartResult */
 const NOW = "2026-12-16T10:00:00.000Z";
@@ -34,7 +34,7 @@ async function call(main) {
   const parts = Object.fromEntries(
     PART_ORDER.map((name) => [name, { name, run: () => (ran.push(name), name === "review-main" ? main : { ok: /** @type {const} */ (true) }) }]), // prettier-ignore
   );
-  const t = makePublishTool(() => {}, {
+  const t = publishTool(() => {}, {
     projectDir: scratch,
     locate: () => ({ worktree: "/w/159", branch: "fix/159", head: HEAD, main: "/w/main" }),
     readWays: () => DEVELOP,

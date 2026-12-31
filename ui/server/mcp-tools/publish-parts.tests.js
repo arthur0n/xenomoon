@@ -96,16 +96,23 @@ export async function startHeldTests(x, at, waitMs = TESTS_START_MS, pollMs = TE
  * @returns {Promise<PartResult | null>} */
 async function putLabel(x, pr, cwd, on) {
   /** @param {string} flag */
-  const edit = (flag) => x.run("gh", ["pr", "edit", String(pr), flag, HELD_LABEL], { cwd });
+  const edit = (flag) => x.calm("gh", ["pr", "edit", String(pr), flag, HELD_LABEL], { cwd }); // an edit once started finishes (#345)
   /** @param {{ code: number, stdout: string, stderr: string }} r */
   const failed = (r) => notStarted(`The label ${HELD_LABEL} could not be put on pull request #${pr}: ${refusalText(r)}`); // prettier-ignore
+  // #345: no label edit starts after a stop. Putting the label on is what starts a GitHub run, so a
+  // label the stop found off stays off (no new run after a stop) and the answer names the command.
+  /** @param {boolean} taken */
+  const halted = (taken) => ({ blocked: "stopped", text: `Stopped before the label ${HELD_LABEL} was put on pull request #${pr}, so no test run was started${taken ? `; the label is now off the pull request. Put it back with \`${addLabelCommand(pr)}\` or call publish again` : ""}.` }); // prettier-ignore
+  if (x.stopped()) return halted(false);
   if (on) {
     const off = await edit("--remove-label");
     if (off.code !== 0) return failed(off);
+    if (x.stopped()) return halted(true);
   }
   const add = await edit("--add-label");
   if (add.code === 0) return null;
   if (!on) return failed(add);
+  if (x.stopped()) return halted(true);
   const again = await edit("--add-label");
   if (again.code === 0) return null;
   return notStarted(`The label ${HELD_LABEL} was taken off pull request #${pr} and could not be put back (${refusalText(again)}): the label is now off the pull request. Put it back with \`${addLabelCommand(pr)}\` or call publish again.`); // prettier-ignore
@@ -115,7 +122,7 @@ async function putLabel(x, pr, cwd, on) {
  * @param {Io} x @param {{ repo: string, sha: string, cwd: string }} at @param {number} waitMs @param {number} pollMs */
 async function waitStarted(x, { repo, sha, cwd }, waitMs, pollMs) {
   const end = x.now() + waitMs;
-  while (x.now() < end) {
+  while (x.now() < end && !x.stopped()) {
     await x.sleep(Math.min(pollMs, Math.max(0, end - x.now())));
     if (await started(x, repo, sha, cwd)) return true;
   }

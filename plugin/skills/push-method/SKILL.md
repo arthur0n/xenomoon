@@ -13,6 +13,8 @@ two disagree on route or stops, the checklist decides.
 In a project session the orchestrator calls the `publish` tool (`mcp__ui__publish`). The tool runs
 the push, the pull request, the Codex review of the pull request, the CI wait, the merge, the
 deploy check and the cleanup in order, by code (`plugin/docs/flow/publish.md`). Nobody types them.
+The call answers STARTED and runs in the background; its result comes later as its own message. Do
+other work meanwhile and do not call it again to look; `stop: true` ends it.
 A merge typed by hand in a project session is refused. The sections below are the rules those
 parts apply, and the typed method for a terminal session with no project server: there the verbs
 are typed, in this order: `issuekit security-review`, `issuekit push-check`, the push it prints, `issuekit pr <N>`, the codex

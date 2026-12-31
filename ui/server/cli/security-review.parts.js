@@ -16,6 +16,7 @@ import { spawnSync } from "node:child_process";
 import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { groupPieces, keyText, packAround, unitEntries } from "./security-review.parts.reuse.js";
 
 /** The most characters one part may show `/security-review` (the run's own output limit is 30000). */
 export const MAX_PART = 20_000;
@@ -27,7 +28,7 @@ export const PIECE = CUT;
 /** The diff every count reads: no colour, no outside tool, no rename pairing, fixed prefixes. */
 export const DIFF = ["diff", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames", "--inter-hunk-context=0", "--src-prefix=a/", "--dst-prefix=b/"]; // prettier-ignore
 /** The temp commits: a fixed name, no signing, no hooks. */
-const TEMP_ID = ["-c", "user.name=xenomoon-security", "-c", "user.email=security-review@xenomoon.invalid", "-c", "commit.gpgsign=false", "-c", `core.hooksPath=${os.devNull}`]; // prettier-ignore
+export const TEMP_ID = ["-c", "user.name=xenomoon-security", "-c", "user.email=security-review@xenomoon.invalid", "-c", "commit.gpgsign=false", "-c", `core.hooksPath=${os.devNull}`]; // prettier-ignore
 
 /** The variables that send git to a repository other than its folder's: git's own list of
  * repository-local variables (`local_repo_env` in git's environment.c, printed by
@@ -79,8 +80,11 @@ export function cloneGitIn(dir) {
 /** A git call in the clone that returns its output or THROWS with git's error.
  * @typedef {(args: string[], what: string) => string} CloneGit */
 /** One part: the temp commit before it, the one after it, the diff between them shown with
- * `context` lines of context, and whether it shows a piece of a long line.
- * @typedef {{ before: string, after: string, text: string, context: number, pieces: boolean }} Part */
+ * `context` lines of context, and whether it shows a piece of a long line. `norm`: the text its key
+ * is made of (#345, security-review.parts.reuse.js keyText); `group`: its pieces, absent when it
+ * shows a piece of a long line (never rebuilt).
+ * @typedef {{ before: string, after: string, text: string, context: number, pieces: boolean,
+ *   norm: string, group?: string[] }} Part */
 /** One link of the chain of temp commits from the merge base to the commit, in order: a part
  * (`part`: its index in the parts) or a step checked by code (`step`: its diff as code checked it).
  * @typedef {{ before: string, after: string, part?: number, step?: string }} Link */
@@ -459,9 +463,11 @@ export const attrSource = (git) => `--attr-source=${emptyTree(git)}`;
  * left at the last one), the full diff, the long lines shown in pieces (each step checked by
  * code), and the chain of parts and steps in order. THROWS with the reason when a piece cannot be
  * shown in MAX_PART characters, git fails, a long line's step is not what it must be, or the parts
- * do not add up to the commit. @param {CloneGit} git @param {string} cloneDir @param {string} base
- * @param {string} commit @returns {Plan} */
-export function buildParts(git, cloneDir, base, commit) {
+ * do not add up to the commit. The saved groups (#345) are rebuilt first, the rest packed around
+ * them. @param {CloneGit} git @param {string} cloneDir @param {string} base
+ * @param {string} commit @param {import("./security-review.parts.reuse.js").SavedGroups} [saved]
+ * @returns {Plan} */
+export function buildParts(git, cloneDir, base, commit, saved = () => []) {
   const attr = attrSource(git);
   const full = git([attr, ...DIFF, "--unified=0", base, commit], "git diff");
   const names = git([attr, ...DIFF, "-z", "--name-only", base, commit], "git diff --name-only").split("\0").filter(Boolean); // prettier-ignore
@@ -470,7 +476,10 @@ export function buildParts(git, cloneDir, base, commit) {
   const s = { git, cloneDir, commit, base, files, names, attr };
   git(["checkout", "--quiet", "--detach", "-f", base], "git checkout of the merge base");
   /** @type {At[]} */ const done = files.map(() => ({ to: 0, cut: undefined }));
-  const queue = pack(cutUnits(files));
+  const units = cutUnits(files);
+  const entries = unitEntries(units, files);
+  const entryOf = new Map(units.map((u, i) => [u, entries[i] ?? null]));
+  const queue = packAround(units, entries, saved, (rest) => pack(rest));
   /** @type {Part[]} */ const parts = [];
   /** @type {LongLine[]} */ const long = [];
   /** @type {Link[]} */ const chain = [];
@@ -489,7 +498,8 @@ export function buildParts(git, cloneDir, base, commit) {
     const shown = showPart(s, prev, after, group.length > 1);
     if (shown) {
       chain.push({ before: prev, after, part: parts.length });
-      parts.push({ before: prev, after, ...shown, pieces: group.some((u) => u.piece) });
+      const norm = keyText(git([attr, ...DIFF, `--unified=${shown.context}`, "--full-index", prev, after], "git diff of a part")); // prettier-ignore
+      parts.push({ before: prev, after, ...shown, pieces: group.some((u) => u.piece), norm, group: groupPieces(group, entryOf) }); // prettier-ignore
       prev = after;
       continue;
     }

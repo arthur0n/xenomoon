@@ -6,7 +6,7 @@ import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { formatReviewReceipt } from "../../lib/merge-decision.js";
 import * as store from "../features/tasks/tasks-store.js";
-import { makePublishTool } from "./publish-tool.js";
+import { publishTool } from "./publish-run-test-support.js";
 import { makeParts } from "./publish-parts.js";
 import { fakeRun, ok, prRow } from "./publish-parts.fixture.js";
 
@@ -94,7 +94,7 @@ export function rig(o) {
     publishDeps: readersOf(head),
     now: () => NOW,
   };
-  const t = makePublishTool(() => {}, deps);
+  const t = publishTool(() => {}, deps);
   const call = async () => {
     const r = await t.handler({ issue: 159, retry: undefined }, {});
     return /** @type {{ content: { text: string }[] }} */ (r).content[0]?.text ?? "";

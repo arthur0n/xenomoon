@@ -20,6 +20,7 @@ import {
   liveSessions,
 } from "./registry.js";
 import { emitRunning } from "./stream.js";
+import { onPublishChange, stopPublishesOf } from "./publish-runs.js";
 import { createTimeline, withoutOwnerEntries } from "../../lib/chat-timeline.js";
 import { features } from "./feature-port.js";
 import { readBuildId } from "./app-build.js";
@@ -79,6 +80,7 @@ import { saveRequestsOnId } from "./owner-requests.js";
  *   setupChat?: boolean,
  *   lastTyped?: string,
  *   compactHint?: import("./compact-hint.js").CompactHint,
+ *   offPublish?: () => void,
  * }} LiveSession */
 /** What the pending writers need: the Map plus the activity stamp they bump (a LiveSession fits).
  * @typedef {{ pending: Pending, activitySeq: number }} PendingHolder */
@@ -422,6 +424,8 @@ export function teardown(ls) {
   }
   saveChatOf(ls); // the session's last coalesced save, at once (#176)
   untrackSession(ls);
+  ls.offPublish?.();
+  stopPublishesOf(ls.id); // a publish this chat started ends with it (#345)
   ls.abort.abort();
   ls.endLog();
   console.log(`[${ls.id ?? "pre-id"}] teardown — session ended`);
@@ -520,6 +524,10 @@ export function buildSessionHooks({ ls, send, session, runningByTask }) {
     if (ls.compactHint?.visible) page({ type: "compactHint", show: true }); // visible now only (#243)
   };
   ls.resync = resync;
+  // A publish's start, part and end re-send this chat's running list (#345).
+  ls.offPublish = onPublishChange(() => {
+    emitRunning(runningByTask, send);
+  });
   // Register in the live-session registry the moment the SDK reveals the session id (mid-stream),
   // so a reconnecting client can re-attach. Idempotent across 529-resumes (same id); re-keys if it
   // ever changes. Announce the id once so a fresh page learns its reconnect key.

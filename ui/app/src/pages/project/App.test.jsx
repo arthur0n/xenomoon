@@ -52,6 +52,13 @@ void test("a chat crash (the composer throws) leaves the other parts", (t) => {
   assert.equal(c.querySelector("main.main > .part-guard") !== null, true, "message inside main");
 });
 
+void test("a running publish line that is no text crashes the chat part only (#345)", (t) => {
+  quietConsole(t);
+  const bad = { taskId: "publish:7", toolUseId: "publish:7", label: "publish", desc: { not: "text" }, started: 0, background: true }; // prettier-ignore
+  const c = page([...EXAMPLE, { type: "running", agents: [bad] }]);
+  assert.deepEqual(shown(c), { titles: ["The chat stopped working."], ...ALL, chatPart: false });
+});
+
 void test("an activity panel crash (an agent label that is no text) leaves the other parts", (t) => {
   quietConsole(t);
   const line = {

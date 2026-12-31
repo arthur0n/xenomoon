@@ -26,8 +26,19 @@ function fakeChild() {
 
 const opts = { cwd: "/snap", capMs: 60_000, verb: "judging" };
 /** @typedef {typeof import("node:child_process").spawn} Spawn */
-/** @param {ReturnType<typeof fakeChild>} child @returns {Spawn} */
-const spawnOf = (child) => /** @type {Spawn} */ (/** @type {unknown} */ (() => child));
+/** The companion is `child`; its `cancel` (#345, run first on a stop) is a fake that ends at once.
+ * @param {ReturnType<typeof fakeChild>} child @returns {Spawn} */
+const spawnOf = (child) =>
+  /** @type {Spawn} */ (
+    /** @type {unknown} */ (
+      (/** @type {string} */ _exe, /** @type {string[]} */ args) => {
+        if (args[1] !== "cancel") return child;
+        const cancel = fakeChild();
+        setImmediate(() => cancel.emit("close", 0));
+        return cancel;
+      }
+    )
+  );
 
 void test("an abort kills the companion and the run resolves as a failed run", async () => {
   const child = fakeChild();

@@ -5,6 +5,7 @@
 // `gh run view --help` (gh 2.82.1, JSON FIELDS sections; `jobs` only on `run view`).
 
 import { gh } from "./issuekit-lib.js";
+import { stopSleep } from "../core/kill-tree.js";
 
 /** Milliseconds one gh read may take before it is stopped. */
 export const READ_TIMEOUT_MS = 20_000;
@@ -105,7 +106,7 @@ export function runById({ repo, id }, deps = {}) {
 
 /** @typedef {{ state: "success", url: string }
  *   | { state: "failed", url: string, failedStep: string }
- *   | { state: "undecided", reason: "no-run" | "cancelled" | "time-limit" | "gh-error",
+ *   | { state: "undecided", reason: "no-run" | "cancelled" | "time-limit" | "gh-error" | "stopped",
  *       detail: string, url?: string }} WaitVerdict */
 
 /** @typedef {{ pollMs?: number, graceMs?: number, limitMs?: number }} WaitLimits
@@ -119,7 +120,12 @@ export const waitLimits = (l = {}) => ({
   limitMs: l.limitMs ?? 20 * 60_000,
 });
 
-/** @typedef {CiDeps & { sleep?: (ms: number) => Promise<void>, now?: () => number }} WaitDeps */
+/** `signal`: the publish's stop (#345): the wait ends with the reason "stopped" (never
+ * "time-limit"), at the latest after the one synchronous gh read it is in.
+ * @typedef {CiDeps & { sleep?: (ms: number) => Promise<void>, now?: () => number, signal?: AbortSignal }} WaitDeps */
+
+/** The answer of a stopped wait. @type {WaitVerdict} */
+const STOPPED = { state: "undecided", reason: "stopped", detail: "the publish was stopped" };
 
 /** The verdict for one read after `waited` ms, or null to keep waiting.
  * @param {CommitRun} run @param {number} waited @param {number} graceMs @param {number} limitMs
@@ -144,9 +150,11 @@ function judge(run, waited, graceMs, limitMs) {
 async function waitOn(read, limits, deps) {
   const { pollMs, graceMs, limitMs } = waitLimits(limits);
   const now = deps.now ?? Date.now;
-  const sleep = deps.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms)));
+  const { signal } = deps;
+  const sleep = deps.sleep ?? ((ms) => stopSleep(ms, signal));
   const start = now();
   for (;;) {
+    if (signal?.aborted) return { ...STOPPED };
     /** @type {CommitRun} */
     let run;
     try {
@@ -154,6 +162,7 @@ async function waitOn(read, limits, deps) {
     } catch (e) {
       return { state: "undecided", reason: "gh-error", detail: e instanceof Error ? e.message : String(e) }; // prettier-ignore
     }
+    if (signal?.aborted) return { ...STOPPED };
     const verdict = judge(run, now() - start, graceMs, limitMs);
     if (verdict) return verdict;
     await sleep(pollMs);

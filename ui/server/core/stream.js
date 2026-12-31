@@ -4,6 +4,7 @@
 import { nextActivity } from "./registry.js";
 import { features } from "./feature-port.js";
 import { PROJECT_DIR } from "./config.js";
+import { publishChips } from "./publish-runs.js";
 
 /** @typedef {import("../../lib/types.js").OutMsg} OutMsg */
 /** @typedef {import("../../lib/types.js").RunningAgentWire} RunningChip */
@@ -25,10 +26,11 @@ export function runningChip(message, bgSpawns) {
 }
 
 /** Push the authoritative running-agents snapshot to the browser; the client reconciles its
- * strip against it, so a missed task_started/notification self-heals on the next emit.
+ * strip against it, so a missed task_started/notification self-heals on the next emit. The running
+ * publishes of the project (publish-runs.js) are in every chat's list, each with its part (#345).
  * @param {Map<string, RunningChip>} runningByTask @param {(obj: OutMsg) => void} send */
 export function emitRunning(runningByTask, send) {
-  send({ type: "running", agents: [...runningByTask.values()] });
+  send({ type: "running", agents: [...runningByTask.values(), ...publishChips()] });
 }
 
 /** The running chip label of the worker a `task_notification` settles, or "" for any other message.

@@ -12,7 +12,7 @@ process.env.GAME_DIR = scratch;
 const store = await import("../features/tasks/tasks-store.js");
 const { blockedKey } = await import("../features/tasks/flow-blocked.js");
 const { PART_ORDER } = await import("../features/tasks/publish-chain.js");
-const { makePublishTool } = await import("./publish-tool.js");
+const { publishTool } = await import("./publish-run-test-support.js");
 
 /** @typedef {import("../features/tasks/publish-chain.js").PartResult} PartResult */
 const NOW = "2026-12-16T10:00:00.000Z";
@@ -61,7 +61,7 @@ function rig(o = {}) {
     adoptRun: async () => ({ code: 0, stdout: "", stderr: "" }), // the git of a merged pull request's review with no tree (#348)
     now: () => NOW,
   };
-  const t = makePublishTool(() => {}, deps);
+  const t = publishTool(() => {}, deps);
   /** @param {{ issue: number, retry?: boolean }} input */
   const call = async (input) => {
     const r = await t.handler({ retry: undefined, ...input }, {});

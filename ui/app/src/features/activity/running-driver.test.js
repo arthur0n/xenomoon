@@ -193,3 +193,13 @@ void test("a disposed driver and a new one (StrictMode re-mount) leave exactly o
   second.sync(store.getState().running);
   assert.equal(timers.of("interval").length, 1);
 });
+
+void test("a publish's stop sends stop_task and marks it stopping; no fallback drops it (#345)", () => {
+  const { timers, store, sent, driver } = setup([chip({ id: "publish:7", taskId: "publish:7" })]);
+  const r = store.getState().running[0];
+  assert.ok(r);
+  driver.stopAgent(r);
+  assert.deepEqual(sent, [{ type: "stop_task", taskId: "publish:7" }]);
+  assert.equal(store.getState().running[0]?.stopping, true);
+  assert.equal(timers.of("timeout").length, 0);
+});

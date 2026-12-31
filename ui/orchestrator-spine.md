@@ -48,7 +48,8 @@ Every issue follows the flow in `plugin/docs/flow/`. Read `plugin/docs/flow/READ
 - A step fails and the flow names no way on: retry once, only when the retry can change the outcome.
 - Else, or when the retry fails too, and the owner must choose: stop, move the issue to Waiting
   for the owner naming what failed (the move opens his card). Never finish by another route.
-- At Publish you call the `publish` tool (`mcp__ui__publish`) and never type its parts.
+- At Publish you call the `publish` tool (`mcp__ui__publish`) and never type its parts. It answers
+  STARTED; its result comes later as a message: do other work, never call it again to look.
   `plugin/docs/flow/publish.md` says what to do with each answer.
 - A refusal's own text is followed: it names the call that fixes it.
 - A step the framework's guards refuse, when no tool or verb of the flow can do it: one call to the

@@ -16,7 +16,7 @@ after(asProjectServer(undefined));
 const scratch = realpathSync(testTempDir("xeno-session-"));
 process.env.GAME_DIR = scratch;
 const store = await import("./tasks-store.js");
-const { makePublishTool } = await import("../../mcp-tools/publish-tool.js");
+const { publishTool } = await import("../../mcp-tools/publish-run-test-support.js");
 
 /** @typedef {import("../../../lib/types.js").Task} Task */
 /** @typedef {import("../../core/connection.js").LiveSession} LiveSession */
@@ -117,7 +117,7 @@ test("publish: B's call on A's issue is refused naming A before any part runs", 
   /** @type {string[]} */ const ran = [];
   const parts = new Proxy({}, { get: (_t, name) => ({ name, run: () => (ran.push(String(name)), { ok: true }) }) }); // prettier-ignore
   const deps = /** @type {import("../../mcp-tools/publish-tool.js").PublishDeps} */ (/** @type {unknown} */ ({ parts, now: () => NOW })); // prettier-ignore
-  const t = makePublishTool(() => {}, deps, "B");
+  const t = publishTool(() => {}, deps, "B");
   const res = /** @type {{ content: { text: string }[] }} */ (await t.handler({ issue: 1, retry: undefined }, {})); // prettier-ignore
   assert.match(res.content[0]?.text ?? "", /^publish refused: #1 is held by session A .*Nothing was run\./); // prettier-ignore
   assert.deepEqual(ran, []);

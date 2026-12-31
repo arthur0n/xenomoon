@@ -39,8 +39,8 @@ export const SECURITY_DIR = "xenomoon-security";
 export const SEVERITIES = /** @type {const} */ (["high", "medium", "low"]);
 /** The version of the review rules (#303), one for a whole review and its parts. A saved result
  * of another version is never reused and never lets a push pass; raise it when a fix changes what
- * a review reads. */
-export const REVIEW_RULES = 1;
+ * a review reads. 2 (#345): with an update merge in the range, only our own commits are read. */
+export const REVIEW_RULES = 2;
 
 /** A git runner in `dir` (no shell; the environment as it is, so a hook's git sees its repo).
  * @param {string} dir @returns {GitRun} */

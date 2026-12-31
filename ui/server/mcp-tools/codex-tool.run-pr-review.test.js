@@ -3,7 +3,7 @@
 // The companion is a stub script (CODEX_COMPANION); gh and the tasks op are fakes.
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, rmSync, writeFileSync, mkdirSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, writeFileSync, mkdirSync } from "node:fs";
 import path from "node:path";
 import { testTempDir } from "../../lib/test-temp-dir.js";
 
@@ -266,3 +266,37 @@ test("runPrReview: with sentToFix it is a re-check; findings is what is open now
     /^## \[P1\] A hole[\s\S]*TOTAL: 1 findings \(0 P0, 1 P1, 0 P2, 0 P3\)$/,
   );
 });
+
+test(
+  "runPrReview: the publish's stop ends the companion's whole tree and leaves no child (#345)",
+  { timeout: 5000 },
+  async () => {
+    const pidsFile = path.join(TMP, "pids.json");
+    // A companion that starts two children (marker xm-kt-marker) and runs until it is ended; its
+    // `cancel` (run first on a stop) ends at once.
+    writeFileSync(STUB, `import { spawn } from "node:child_process"; import { writeFileSync } from "node:fs"; if (process.argv[2] === "cancel") process.exit(0); const k = [0, 1].map(() => spawn(process.execPath, ["-e", "setInterval(() => {}, 1e3)", "xm-kt-marker"], { stdio: "ignore" })); setTimeout(() => writeFileSync(${JSON.stringify(pidsFile)}, JSON.stringify([process.pid, ...k.map((c) => c.pid)])), 100); setInterval(() => {}, 1e3);`); // prettier-ignore
+    const c = new AbortController();
+    /** @type {number[]} */ let pids = [];
+    const alive = (/** @type {number} */ pid) => {
+      try {
+        process.kill(pid, 0);
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    try {
+      const p = runPrReview({ issue: 159, cwd: WORKTREE }, () => undefined, { ...fakes().deps, signal: c.signal }); // prettier-ignore
+      for (let i = 0; i < 150 && !existsSync(pidsFile); i++)
+        await new Promise((r) => setTimeout(r, 20));
+      /** @type {unknown} */ const raw = JSON.parse(readFileSync(pidsFile, "utf8"));
+      pids = /** @type {number[]} */ (raw);
+      c.abort();
+      const out = await p;
+      assert.equal(out.posted, false);
+      assert.deepEqual(pids.filter(alive), [], "processes left");
+    } finally {
+      for (const pid of pids) if (alive(pid)) process.kill(pid, "SIGKILL");
+    }
+  },
+);

@@ -163,6 +163,7 @@ void test("chip view: stop offered only for a background chip with a task id not
     desc: "x",
     stopping: false,
     canStop: true,
+    stopTitle: "Stop this background agent",
   });
   assert.equal(chipView(run({ background: false, taskId: "t1" })).canStop, false);
   assert.equal(chipView(run({ background: true })).canStop, false);
@@ -173,4 +174,14 @@ void test("a running chip shows its description with the folders cut out (#107)"
   const r = run({ desc: "review /p/src/a.js and /opt/xm/x" });
   assert.equal(chipView(r, { project: "/p", install: "/opt/xm" }).desc, "review src/a.js and x");
   assert.equal(chipView(r).desc, "review /p/src/a.js and /opt/xm/x", "no folders: in full");
+});
+
+void test("a publish's line outlives the chip age limit, is named Publish and has its own stop (#345)", () => {
+  const [view, sweep] = [chipView, sweepStale];
+  const now = 100_000_000;
+  const publish = { id: "publish:7", taskId: "publish:7", label: "publish", desc: "#7: part 2 of 5", started: now - 31 * 60 * 1000, background: true }; // prettier-ignore
+  const old = { ...publish, id: "a", taskId: "t1", label: "builder" };
+  assert.deepEqual(sweep([publish, old], now), [publish]);
+  const v = view(publish);
+  assert.deepEqual([v.label, v.desc, v.canStop, v.stopTitle], ["Publish", "#7: part 2 of 5", true, "Stop this publish"]); // prettier-ignore
 });

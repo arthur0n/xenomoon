@@ -14,11 +14,12 @@ process.env.GAME_DIR = scratch;
 const store = await import("../features/tasks/tasks-store.js");
 const { PART_ORDER } = await import("../features/tasks/publish-chain.js");
 const { move: applyMove } = await import("../features/tasks/flow-machine.js");
-const { makePublishTool } = await import("./publish-tool.js");
+const { publishTool } = await import("./publish-run-test-support.js");
 const { reviewPart, sentFor } = await import("./publish-parts.pr.js");
 const { io } = await import("./publish-parts.io.js");
 const { reviewOfRun } = await import("./publish-tool.stopped.js");
 const { writeReview } = await import("../features/tasks/tasks-store.review.js");
+const { stopPublish } = await import("../core/publish-runs.js");
 
 const NOW = "2026-12-19T10:00:00.000Z";
 const dir = path.join(scratch, ".xenomoon");
@@ -67,7 +68,8 @@ const readers = (prs, pr = {}, o = {}) => ({
 /** A tool over fake parts; adopted pull requests 12 and 11 open (listed in that order).
  * @param {{ prs?: Map<number, "OPEN" | "MERGED" | "CLOSED">, pr?: Record<string, unknown>,
  *   unlisted?: number[], view?: Record<number, Record<string, unknown>>,
- *   passed?: number[], findings?: number[] }} [o] `passed`: a review passed on their commit (#348); `findings`: their review asks for Fix */
+ *   passed?: number[], findings?: number[], stopAt?: string }} [o] `passed`: a review passed on their commit (#348); `findings`: their review asks for Fix;
+ *   `stopAt`: the owner's stop comes during the first adopt call with that word (#345), which then fails */
 function rig(o = {}) {
   const prs = o.prs ?? new Map([[12, "OPEN"], [11, "OPEN"]]); // prettier-ignore
   /** @type {string[]} */ const ran = [];
@@ -88,6 +90,10 @@ function rig(o = {}) {
   /** @type {import("./publish-parts.io.js").Run} */
   const adoptRun = async (cmd, args) => {
     calls.push([cmd, ...args]);
+    if (o.stopAt && args.includes(o.stopAt)) {
+      stopPublish("159"); // the owner's stop button
+      return { code: 1, stdout: "", stderr: "stopped" };
+    }
     return { code: 0, stdout: "", stderr: "" };
   };
   const deps = {
@@ -103,7 +109,7 @@ function rig(o = {}) {
     adoptRun,
     now: () => NOW,
   };
-  const t = makePublishTool(() => {}, deps);
+  const t = publishTool(() => {}, deps);
   const call = async () => {
     const r = await t.handler({ issue: 159, retry: undefined }, {});
     return /** @type {{ content: { text: string }[] }} */ (r).content[0]?.text ?? "";
@@ -121,7 +127,7 @@ test("without the mark Publish is unchanged: it pushes from the work folder", as
   const readAdopted = () => {
     throw new Error("the adopted pull requests were read");
   };
-  const tool = makePublishTool(() => {}, { projectDir: scratch, locate: () => ({ worktree: "/w/159", branch: "fix/159", head: sha(7), main: "/w/main" }), readWays: () => WAYS, readHowFar: () => /** @type {const} */ ("merged"), parts, publishDeps: readers(new Map([[7, "MERGED"]])), readAdopted, now: () => NOW }); // prettier-ignore
+  const tool = publishTool(() => {}, { projectDir: scratch, locate: () => ({ worktree: "/w/159", branch: "fix/159", head: sha(7), main: "/w/main" }), readWays: () => WAYS, readHowFar: () => /** @type {const} */ ("merged"), parts, publishDeps: readers(new Map([[7, "MERGED"]])), readAdopted, now: () => NOW }); // prettier-ignore
   const out = /** @type {{ content: { text: string }[] }} */ (await tool.handler({ issue: 159, retry: undefined }, {})).content[0]?.text; // prettier-ignore
   assert.match(String(out), /^PUBLISHED: #159 is now at Waiting for the proof\./);
   assert.deepEqual(ran, ["push", "pull-request", "review", "ci-wait", "merge", "cleanup"]);
@@ -137,6 +143,14 @@ test("with the mark, 2 open pull requests, no work folder: merged lowest first, 
   assert.deepEqual(adds, [sha(11), sha(12)]);
   assert.equal(r.calls.filter((c) => c[1] === "worktree" && c[2] === "remove").length, 2);
   assert.equal(flowNow()?.at, "waiting-proof");
+});
+
+test("#345 C3: a stop during an adopted pull request's fetch ends halted: nothing saved, the issue stays at Publish", async () => {
+  const r = rig({ stopAt: "fetch" });
+  const out = await r.call();
+  assert.match(out, /^The publish was stopped; the parts done stay done\./);
+  assert.equal(flowNow()?.at, "publish");
+  assert.equal(flowNow()?.blocked, undefined);
 });
 
 test("the exit check refuses while an adopted pull request is open; without the mark it passes", () => {

@@ -5,6 +5,7 @@
 import { features } from "./feature-port.js";
 import { heldByOther } from "../../lib/flow-key.js";
 import { isLiveId } from "./registry.js";
+import { publishOf } from "./publish-runs.js";
 
 /** @typedef {import("../../lib/types.js").Task} Task */
 /** The session that asks (#271), by its SDK id (#327): an issue another live session holds is not its work.
@@ -26,7 +27,8 @@ export const openQuestionOn = (t, n, holder) =>
 
 /** The issue of an open flow task that is mid-work: its state known, not a step where op next
  * says May stop: yes (`mayStopAt`, the one stop rule, #231), and not blocked (reported once, flow-blocked.js, #159),
- * unless the record is a self-retry push refusal still under its try limit (the agent's work, #177); undefined otherwise.
+ * unless the record is a self-retry push refusal still under its try limit (the agent's work, #177), and
+ * not while its publish runs in the background (publish-runs.js, #345); undefined otherwise.
  * The proof run is read first (#241): a proof state is no work after 3 starts or while the run's
  * session still works (`works`); else it is work (Waiting for the proof is no stop, #241).
  * @param {Task} t @param {boolean | undefined} buildOutside @param {(key: string) => boolean} [works] */
@@ -38,7 +40,7 @@ function midWorkIssue(t, buildOutside, works) {
   const proof = proofStartable(t, works);
   if (!at || proof === false || mayStopAt(at, buildOutside)) return undefined;
   if (b && !selfRetryPending(b)) return undefined;
-  return n;
+  return n !== undefined && publishOf(n) ? undefined : n; // its publish runs: nothing to do meanwhile (#345)
 }
 
 /** The issue of board task `t` when it has work to do: mid-work (midWorkIssue), not held by

@@ -13,7 +13,8 @@ const store = await import("../features/tasks/tasks-store.js");
 const { clearPause, setPause } = await import("../features/tasks/pause.js");
 const { blockedKey } = await import("../features/tasks/flow-blocked.js");
 const { PART_ORDER } = await import("../features/tasks/publish-chain.js");
-const { makePublishTool, exitOf, NEXT_DEPLOY_TEXT } = await import("./publish-tool.js");
+const { exitOf, NEXT_DEPLOY_TEXT } = await import("./publish-tool.js");
+const { publishTool } = await import("./publish-run-test-support.js");
 const { landingPoint } = await import("../../lib/stop-points.js");
 
 /** @typedef {import("../features/tasks/publish-chain.js").PartResult} PartResult */
@@ -85,7 +86,7 @@ function rig(o = {}) {
     publishDeps: readers(o.pr ?? "MERGED"),
     now: () => NOW,
   };
-  const t = makePublishTool((m) => void sent.push(m), deps);
+  const t = publishTool((m) => void sent.push(m), deps);
   /** @param {{ issue: number | string, retry?: boolean }} input */
   const call = async (input) => {
     const r = await t.handler({ retry: undefined, ...input }, {});

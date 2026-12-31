@@ -52,8 +52,9 @@ import { readToolVersion } from "../tool-version.js";
 // The companion verbs the framework's `mcp__ui__codex` tool maps its kinds onto:
 // review → `review`, adversarial-review → `adversarial-review`, audit → `task`. If a synced
 // vendored clone stops advertising one, the tool's paid calls start failing at run time — the
-// drift probe below warns at check time instead.
-const REQUIRED_VERBS = ["review", "adversarial-review", "task"];
+// drift probe below warns at check time instead. `cancel` (#345): a publish's stop cancels its run
+// first (codex-tool.run.js); without it the stop still ends the companion's process tree.
+const REQUIRED_VERBS = ["review", "adversarial-review", "task", "cancel"];
 
 /** Which of the verbs the tool depends on are absent from the companion's own help text. Pure so
  * the rule is unit-testable without a vendored clone. Word-boundary matched: `review` in the help

@@ -69,7 +69,7 @@ export async function tipDeployCheck(x, d, ctx) {
     sha = r.stdout.trim();
     if (r.code !== 0 || !/^[0-9a-f]{40}$/.test(sha)) return ghError(r);
   }
-  const v = await (d.waitForRun ?? realWaitForRun)({ repo: repo.repo, workflow, branch, sha }, d.ciLimits); // prettier-ignore
+  const v = await (d.waitForRun ?? realWaitForRun)({ repo: repo.repo, workflow, branch, sha }, d.ciLimits, { signal: x.signal }); // prettier-ignore
   if (v.state === "failed") return failedRun(x, ctx, sha, v);
   if (v.state === "undecided") return { blocked: `deploy-${v.reason}`, text: [v.detail, v.url].filter(Boolean).join(": ") }; // prettier-ignore
   const again = await x.issuekit(["deploy-check"], cwd);

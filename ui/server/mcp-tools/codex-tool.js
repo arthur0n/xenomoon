@@ -450,9 +450,10 @@ function crashStop(mode, msg) {
  * @param {import("./design-attack.js").AttackPin | null} pin @param {Send} send
  * @param {PR.PrGh} gh the pr-review's gh runner (the head pin)
  * @param {import("./reviewer.js").ClaudeRunner} [claude] the Claude reviewer (tests inject a fake)
+ * @param {AbortSignal} [signal] a publish's stop (#345): it ends the reviewer run
  * @returns {Promise<RunDone | EarlyStop>}
  */
-async function runPinned(kind, input, pin, send, gh, claude) {
+async function runPinned(kind, input, pin, send, gh, claude, signal) {
   const { mode, capMs, verb } = runPlan(kind, pin);
   const blocked = reviewBlocked(mode);
   if (blocked) return { text: blocked, reason: "Codex is not available" };
@@ -472,7 +473,7 @@ async function runPinned(kind, input, pin, send, gh, claude) {
   try {
     const args = companionArgs(mode, input, tree.dir, pin, pr, ctx);
     const prompt = who === "claude" ? taskPrompt(mode, input, pin, pr, ctx) : "";
-    run = await runReviewer(mode, { args, prompt, cwd: tree.dir, capMs, verb, send, runId }, { claude }); // prettier-ignore
+    run = await runReviewer(mode, { args, prompt, cwd: tree.dir, capMs, verb, send, runId, signal }, { claude }); // prettier-ignore
   } catch (err) {
     resetReadiness();
     const msg = err instanceof Error ? err.message : String(err);
@@ -540,8 +541,9 @@ async function runReview(kind, input, pin, send, deps) {
  * `pr` names the pull request to review (#189); without it gh reads the tree branch's.
  * @param {{ issue?: string | number, cwd?: string, pr?: number, head?: string, headReadMs?: () => number, sentToFix?: import("../../lib/types.js").SentToFix }} input @param {Send} send
  * With Codex off the Claude reviewer runs it (#272) and the receipt names it.
- * @param {{ gh?: PR.PrGh, claude?: import("./reviewer.js").ClaudeRunner }} [deps] gh runner and
- *   the Claude reviewer (default: real)
+ * @param {{ gh?: PR.PrGh, claude?: import("./reviewer.js").ClaudeRunner, signal?: AbortSignal }} [deps] gh runner and
+ *   the Claude reviewer (default: real); `signal`: the publish's stop (#345), it ends the reviewer
+ *   (Codex: the companion's cancel, then its process tree)
  * @returns {Promise<PR.PrOutcome & { receipt: string, findings: string }>} */
 export async function runPrReview(input, send, deps = {}) {
   const gh = deps.gh ?? PR.defaultGh;
@@ -549,7 +551,7 @@ export async function runPrReview(input, send, deps = {}) {
   const refused = PR.prRefusal("pr-review", pick);
   const r = refused
     ? { text: refused }
-    : await runPinned("pr-review", pick, null, send, gh, deps.claude).catch(failedRun);
+    : await runPinned("pr-review", pick, null, send, gh, deps.claude, deps.signal).catch(failedRun); // prettier-ignore
   if (!("lines" in r) || !r.pr) {
     const text = "text" in r ? r.text : "";
     // #265: the issue as its key (`x#5`, `5`), the raw text only when it is no issue at all.

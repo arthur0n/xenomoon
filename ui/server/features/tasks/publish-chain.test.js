@@ -24,6 +24,33 @@ function part(log, name, result, done) {
   };
 }
 
+test("#345: the stop ends the chain as halted: no part starts after it, a refusal it caused is no block", async () => {
+  const c = new AbortController();
+  /** @type {string[]} */ const log = [];
+  const stopAfter = part(log, "push", () => {
+    c.abort();
+    return { ok: true };
+  });
+  const r1 = await runChain([stopAfter, part(log, "pull-request", { ok: true })], {}, c.signal);
+  assert.deepEqual(log, ["push"]);
+  assert.equal(r1.failed?.kind, "halted");
+  assert.equal(r1.failed?.part, "pull-request");
+
+  const c2 = new AbortController();
+  const refusedByStop = part([], "push", () => {
+    c2.abort();
+    return { blocked: "push-refused", text: "stopped" };
+  });
+  const r2 = await runChain([refusedByStop], {}, c2.signal);
+  assert.equal(r2.failed?.kind, "halted");
+  assert.equal(r2.failed?.code, "halted");
+  const thrown = { name: "push", run: async () => { c2.abort(); throw new Error("stopped: push was not started"); } }; // prettier-ignore
+  assert.equal((await runChain([thrown], {}, new AbortController().signal)).failed?.code, "crashed"); // prettier-ignore
+  const c3 = new AbortController();
+  const thrown3 = { name: "push", run: async () => { c3.abort(); throw new Error("stopped"); } }; // prettier-ignore
+  assert.equal((await runChain([thrown3], {}, c3.signal)).failed?.kind, "halted");
+});
+
 const OK = /** @type {PartResult} */ ({ ok: true });
 
 /** @param {WaysOfWorking["way"]} way @param {"ci" | "none"} [goLive] @returns {WaysOfWorking} */

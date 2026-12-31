@@ -144,7 +144,7 @@ async function openOne(x, per, ctx, p, o) {
   const same = o.stands(got.head);
   if (same) return { same };
   const at = { ...ctx, branch: got.branch, head: got.head };
-  const res = await inDetachedTree(x, mainDir, got.head, "adopt", (dir) => runChain(per, { ...at, worktree: dir })); // prettier-ignore
+  const res = await inDetachedTree(x, mainDir, got.head, "adopt", (dir) => runChain(per, { ...at, worktree: dir }, x.signal)); // prettier-ignore
   if ("refused" in res) return { refused: /** @type {{ blocked: string, text: string }} */ (res.refused), head: got.head }; // prettier-ignore
   return { res, head: got.head, branch: got.branch };
 }
@@ -163,7 +163,7 @@ async function mergedOne(d, kit, ctx, p, o) {
   const at = { ...ctx, branch, head, worktree: ctx.mainDir };
   const first = await reviewFirst(d, (q) => kit.guard(d, q), /** @type {import("./publish-parts.io.js").PublishCtx} */ (/** @type {unknown} */ (at)), o.names); // prettier-ignore
   if (first?.failed) return { res: first, head, branch };
-  const rest = await runChain(o.rest, { ...at, ...first?.ctx });
+  const rest = await runChain(o.rest, { ...at, ...first?.ctx }, d.signal);
   return { res: first ? { ...rest, steps: [...first.steps, ...rest.steps] } : rest, head, branch };
 }
 
@@ -181,7 +181,7 @@ async function mergeAdopted(d, o, kit, r) {
   const prior = again ? undefined : state.blocked;
   const base = { issue, projectDir: d.projectDir, mainDir, ways, howFar, progress, adopted: true };
   const per = pick(d, kit, names, PER_PR);
-  const x = io(d.adoptRun);
+  const x = io(d.adoptRun, d.signal ? { signal: d.signal } : {});
   /** @type {ChainResult} */
   let all = { ok: true, steps: [], failed: null, ctx: {} };
   let head = "unknown";
@@ -208,7 +208,11 @@ async function mergeAdopted(d, o, kit, r) {
   }
   const at = last ?? mergedBefore(listed.prs, issue);
   if (typeof at === "string") return at;
-  const tail = await runChain(pick(d, kit, names, AFTER), { ...base, worktree: mainDir, ...at });
+  const tail = await runChain(
+    pick(d, kit, names, AFTER),
+    { ...base, worktree: mainDir, ...at },
+    d.signal,
+  );
   const [end, exit, note] = await kit.landed(d, { ...tail, steps: [...all.steps, ...tail.steps] }, ways, howFar); // prettier-ignore
   return kit.settle(d, issue, head, end, exit, prior, note);
 }

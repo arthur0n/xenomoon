@@ -9,7 +9,7 @@ import { testTempDir } from "../../lib/test-temp-dir.js";
 const scratch = testTempDir("xeno-publish-progress-");
 process.env.GAME_DIR = scratch;
 const { PART_ORDER } = await import("../features/tasks/publish-chain.js");
-const { makePublishTool } = await import("./publish-tool.js");
+const { publishTool } = await import("./publish-run-test-support.js");
 const { makeProgress } = await import("./publish-progress.js");
 
 /** @typedef {import("../features/tasks/publish-chain.js").PartResult} PartResult */
@@ -66,7 +66,7 @@ function rig(o = {}) {
     ...(o.flow ? { flow: o.flow } : {}),
     progress: (/** @type {(m: import("../../lib/types.js").OutMsg) => void} */ send) => makeProgress({ send, now: () => 0, every: () => 0, stop: () => {}, runId: "r" }), // prettier-ignore
   };
-  const t = makePublishTool((m) => void sent.push(/** @type {(typeof sent)[number]} */ (m)), deps);
+  const t = publishTool((m) => void sent.push(/** @type {(typeof sent)[number]} */ (m)), deps);
   const handler = () => t.handler({ issue: 159, retry: undefined }, {});
   /** The live lines as "phase text". */
   const lines = () => sent.filter((m) => m.type === "extAgent").map((m) => `${m.phase} ${m.text}`);
@@ -95,9 +95,9 @@ test("a part that crashes: the line still ends with done", async () => {
   assert.deepEqual(r.lines(), ["start push: 0 s", "progress pull-request: 0 s", "progress review: 0 s", "done done: 0 s"]); // prettier-ignore
 });
 
-test("publish itself throws after a part ran: done is sent in the finally", async () => {
+test("publish itself throws after a part ran: done is sent in the finally, the throw is its result (#345)", async () => {
   const r = rig({ flow: () => { throw new Error("store down"); } }); // prettier-ignore
-  await assert.rejects(r.handler(), /store down/);
+  assert.match(textOf(await r.handler()) ?? "", /^publish of #159 failed: store down\./);
   assert.equal(r.lines().at(-1), "done done: 0 s");
 });
 

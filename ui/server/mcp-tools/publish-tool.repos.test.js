@@ -15,7 +15,7 @@ process.env.GAME_DIR = scratch;
 const store = await import("../features/tasks/tasks-store.js");
 const { writeReview } = await import("../features/tasks/tasks-store.review.js");
 const { PART_ORDER } = await import("../features/tasks/publish-chain.js");
-const { makePublishTool } = await import("./publish-tool.js");
+const { publishTool } = await import("./publish-run-test-support.js");
 
 /** @typedef {import("../features/tasks/publish-chain.js").PartResult} PartResult */
 const NOW = "2026-12-17T10:00:00.000Z";
@@ -97,7 +97,7 @@ function rig(o = {}) {
     publishDeps: readers,
     now: () => NOW,
   };
-  const t = makePublishTool(() => {}, /** @type {any} */ (deps));
+  const t = publishTool(() => {}, /** @type {any} */ (deps));
   const call = async () => {
     const r = await t.handler({ issue: 159, retry: undefined }, {});
     return /** @type {{ content: { text: string }[] }} */ (r).content[0]?.text ?? "";

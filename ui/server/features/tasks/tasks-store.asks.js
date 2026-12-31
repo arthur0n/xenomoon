@@ -5,6 +5,7 @@ import { packageAskOf, withPackageAsk } from "./tasks-store.wait.package.js";
 import { adoptAskOf, withAdoptAsk } from "./tasks-store.wait.adopt.js";
 import { withAcceptKnown } from "./tasks-store.wait.accept.js";
 import { recordsAskOf, withRecordsAsk } from "./tasks-store.wait.records.js";
+import { withPartsAsk } from "./tasks-store.wait.parts.js";
 import { readBuildOutside } from "../../../lib/project-settings.js";
 import { contractEntry } from "./tasks-store.howfar.js";
 
@@ -33,7 +34,9 @@ export function cardAsks(list, op, publishDeps) {
     const withPkg = pkg ? withPackageAsk(moved, op.issue, pkg.ask) : moved;
     const withAdopt = adopt ? withAdoptAsk(withPkg, op.issue, adopt.ask) : withPkg;
     const withRec = rec ? withRecordsAsk(withAdopt, op.issue, rec.ask) : withAdopt;
-    return op.accept === true ? withAcceptKnown(withRec, op.issue) : withRec;
+    // The parts card (#345): only the publish tool sends `_parts`, with its move to the wait.
+    const withParts = op._parts && op.issue !== undefined ? withPartsAsk(withRec, op.issue, op._parts) : withRec; // prettier-ignore
+    return op.accept === true ? withAcceptKnown(withParts, op.issue) : withParts;
   };
   return { keep, entry };
 }

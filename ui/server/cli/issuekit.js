@@ -316,6 +316,8 @@ const HELP = `issuekit — searchable, deterministic GitHub-issue attempt log (s
                                          asks for it: an unreviewed code commit or an open high
                                          finding refuses the push (#255)
       … --finding <id> --reason "<why>"  the reason that lets one high finding go out
+      … --owner-yes <full commit>        the owner's yes to review more than 50 parts, for
+                                         exactly that commit (#345)
   issuekit deploy-check [--workflow W] [--branch B]
                                          last COMPLETED deploy run's conclusion; fails on
                                          non-success; never polls in-flight. Merged ≠ done.

@@ -154,7 +154,7 @@ export function deployCheckPart(x, d) {
         dispatched = !cur.v.runId;
         const id = cur.v.runId ?? (await dispatch(x, d, ctx, repo.repo, cur.v.workflow));
         if (typeof id !== "number") return id;
-        const w = await wait({ repo: repo.repo, id }, d.ciLimits);
+        const w = await wait({ repo: repo.repo, id }, d.ciLimits, { signal: x.signal });
         if (w.state === "undecided") return { blocked: `deploy-${w.reason}`, text: [w.detail, w.url].filter(Boolean).join(": ") }; // prettier-ignore
         cur = await issueDeploy(x, ctx);
       }

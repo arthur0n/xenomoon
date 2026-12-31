@@ -322,7 +322,8 @@ test("tree gone, branch still on origin: deploy check and cleanup run in the mai
   const gone = rig({ locate: () => GONE, ways: LIVE, howFar: "live", fail: { cleanup: left } });
   assert.match(await gone.call({ issue: 159 }), /^BLOCKED at cleanup: Left after issuekit cleanup --apply:\n {2}• branch fix\/159 is still on origin\./); // prettier-ignore
   assert.deepEqual(gone.ran, ["deploy-check", "cleanup"]);
-  assert.deepEqual(gone.ctxs.map((c) => [c.mainDir, c.worktree, c.branch, c.pr]), [["/w/main", "/w/main", "fix/159", 7], ["/w/main", "/w/main", "fix/159", 7]]); // prettier-ignore
+  // The head of the verified pull request goes along, so cleanup can mark the issue landed (#334).
+  assert.deepEqual(gone.ctxs.map((c) => [c.mainDir, c.worktree, c.branch, c.pr, c.head]), [["/w/main", "/w/main", "fix/159", 7, HEAD], ["/w/main", "/w/main", "fix/159", 7, HEAD]]); // prettier-ignore
   assert.equal(fileFlow().at, "publish");
   assert.deepEqual(fileFlow().blocked, { key: blockedKey({ head: HEAD, code: "cleanup-left" }), code: "cleanup-left", text: left.text, part: "cleanup", at: NOW }); // prettier-ignore
 });

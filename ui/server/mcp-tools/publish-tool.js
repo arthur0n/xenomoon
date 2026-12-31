@@ -429,7 +429,7 @@ async function withoutTree(d, issue, tree, { ways, howFar, retry, state, again, 
   if ("no" in got) return refuse(got.no);
   const { f, branch } = got;
   const parts = bareParts(d, ways, howFar);
-  const ctx = { issue, projectDir: d.projectDir, mainDir: tree.main, worktree: tree.main, branch, pr: f.pr?.number, mainPr: f.promotion?.number, treeHead: f.mainCommit ?? undefined, ways, howFar, progress }; // prettier-ignore
+  const ctx = { issue, projectDir: d.projectDir, mainDir: tree.main, worktree: tree.main, branch, pr: f.pr?.number, head: f.pr?.headRefOid ? f.pr.headRefOid.toLowerCase() : undefined, mainPr: f.promotion?.number, treeHead: f.mainCommit ?? undefined, ways, howFar, progress }; // prettier-ignore
   const head = [f.pr?.headRefOid, f.mainCommit].find(Boolean) ?? "unknown";
   const same = unchanged(state, head, again);
   if (same) return same;

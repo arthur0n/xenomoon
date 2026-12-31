@@ -32,7 +32,7 @@ function readDeploy(r) {
 /** The commit this issue landed on main with: its pull request's merge commit; null when it has
  * none (no way recorded, so no pushed head is known as the landing).
  * @param {Io} x @param {PublishCtx} ctx @returns {Promise<{ sha: string | null } | { error: string }>} */
-async function landingOf(x, ctx) {
+export async function landingOf(x, ctx) {
   if (!ctx.pr) return { sha: null };
   const v = /** @type {{ mergeCommit?: { oid?: unknown } } | null} */ (await x.ghJson(["pr", "view", String(ctx.pr), "--json", "mergeCommit"], ctx.mainDir)); // prettier-ignore
   const oid = v?.mergeCommit?.oid;

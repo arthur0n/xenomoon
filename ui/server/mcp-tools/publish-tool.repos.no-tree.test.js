@@ -79,7 +79,7 @@ test("both merged, no tree left: the no-tree parts run per repo in its main chec
   const moves = r.events.filter((e) => e.startsWith("move:"));
   assert.deepEqual(r.events, [...BARE.map((p) => `alpha-app:${p}`), ...BARE.map((p) => `alpha-site:${p}`), ...moves], out); // prettier-ignore
   assert.equal(moves.length, 1);
-  assert.deepEqual([...new Set(r.ctxs.map((c) => `${String(c.worktree)} ${String(c.branch)}`))], ["/ws/alpha-app fix/159-alpha-app", "/ws/alpha-site fix/159-alpha-site"]); // prettier-ignore
+  assert.deepEqual([...new Set(r.ctxs.map((c) => `${String(c.worktree)} ${String(c.branch)} ${String(c.head)}`))], [`/ws/alpha-app fix/159-alpha-app ${"h".repeat(40)}`, `/ws/alpha-site fix/159-alpha-site ${"h".repeat(40)}`]); // prettier-ignore
   assert.match(out, /^PUBLISHED: #159 .*Repos: alpha-app, alpha-site\./);
 });
 

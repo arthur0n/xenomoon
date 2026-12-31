@@ -33,6 +33,8 @@ function pushed(repo, name, file) {
 }
 
 const INTO_MAIN = /** @type {const} */ ({ way: "pr-into-main", main: "main", goLive: "ci" });
+/** Each project's landed squash commit on main: the merge commit GitHub names. @type {Map<string, string>} */
+const LANDED = new Map();
 
 /** The project after this run pushed and merged `branch` for issue 12, and the ctx the chain hands
  * to cleanup. `github`: the project's settings block of that name.
@@ -48,6 +50,7 @@ function merged(branch = MINE, github) {
   writeFileSync(join(repo, ".git", "info", "exclude"), ".xenomoon/\n");
   const sha = pushed(repo, branch, "mine");
   land(repo, ["mine"]);
+  LANDED.set(repo, git(repo, ["rev-parse", "HEAD"]));
   const ctx = ctxOf({ issue: "12", projectDir: repo, mainDir: repo, worktree: repo, branch, ways: INTO_MAIN, pr: 7, head: sha, pushed: { branch, remote: "origin" }, merged: { branch, sha } }); // prettier-ignore
   return { root, repo, sha, ctx, bare: join(root, "remote.git") };
 }
@@ -55,18 +58,27 @@ function merged(branch = MINE, github) {
 /** The cleanup part's answer with real git; gh is answered here: the merged pull request, and the
  * open ones by side. `before`: runs just before the delete is pushed.
  * @param {PublishCtx} ctx @param {{ view?: object | null, head?: unknown, base?: unknown,
- *   before?: () => void, realOwner?: boolean, unread?: string }} [o] `realOwner`: the owner-only check is the
- *   real one, over the project's settings; `unread`: the first git call that starts so fails. */
-async function cleanup(ctx, { view = {}, head = [], base = [], before, realOwner, unread } = {}) {
+ *   before?: () => void, realOwner?: boolean, unread?: string, mainPrs?: object[], mainView?: object }} [o] `realOwner`: the owner-only check is the
+ *   real one, over the project's settings; `unread`: the first git call that starts so fails;
+ *   `mainPrs`: the develop → main pull requests GitHub shows merged; `mainView`: the one of `ctx.mainPr`. */
+async function cleanup(
+  ctx,
+  { view = {}, head = [], base = [], before, realOwner, unread, mainPrs = [], mainView } = {},
+) {
   let failing = unread;
   /** @type {string[]} */ const pushes = [];
+  /** gh's answer: the develop → main pull requests, the issue's pull request, the open ones by side.
+   * @param {string[]} args */
+  const gh = (args) => {
+    if (args[1] === "list" && args.includes("merged")) return ok(JSON.stringify(mainPrs));
+    if (args[1] === "view" && ctx.mainPr && args[2] === String(ctx.mainPr)) return ok(JSON.stringify(mainView ?? null)); // prettier-ignore
+    const pr = { state: "MERGED", headRefOid: ctx.head, headRefName: ctx.branch, baseRefName: "main", isCrossRepository: false, mergeCommit: { oid: LANDED.get(ctx.mainDir) }, ...view }; // prettier-ignore
+    const a = args[1] === "view" ? view && pr : args.includes("--head") ? head : base;
+    return a === null ? fail("HTTP 502") : ok(JSON.stringify(a));
+  };
   /** @type {import("./publish-parts.io.js").Run} */
   const run = async (cmd, args, opts) => {
-    if (cmd === "gh") {
-      const pr = { state: "MERGED", headRefOid: ctx.head, headRefName: ctx.branch, baseRefName: "main", isCrossRepository: false, ...view }; // prettier-ignore
-      const a = args[1] === "view" ? view && pr : args.includes("--head") ? head : base;
-      return a === null ? fail("HTTP 502") : ok(JSON.stringify(a));
-    }
+    if (cmd === "gh") return gh(args);
     if (failing && args.join(" ").startsWith(failing)) {
       failing = undefined;
       return fail("could not read from remote repository");
@@ -105,6 +117,79 @@ test("a merge GitHub does not show done (queued, the pull request still open) ma
   });
   await cleanup(ctx, { view: { state: "OPEN" } });
   assert.equal(readOwnState(repo).changes[0]?.landed, undefined);
+});
+
+const INTO_DEVELOP = /** @type {const} */ ({ way: "pr-into-develop", main: "main", develop: "develop", goLive: "ci" }); // prettier-ignore
+
+/** The project after issue 12 merged, with one own folder change issue 12 took. @param {string} [branch] */
+function mergedWithChange(branch) {
+  const fx = merged(branch);
+  updateOwnState(fx.repo, (s) => {
+    s.changes.push({ file: "README.md", why: "order", at: "t", issue: "12", copy: "c1" });
+  });
+  return fx;
+}
+
+/** The develop way after issue 12 merged into develop (its merge commit M on origin's develop, one
+ * commit past `before`, main's tip then). `promote(kind)` brings develop to main on origin by a
+ * squash or a real merge and gives the develop → main pull request GitHub would show merged.
+ * @param {"merged" | "merged-main"} [howFar] */
+function onDevelop(howFar = "merged-main") {
+  const fx = mergedWithChange();
+  const before = git(fx.repo, ["rev-parse", "HEAD"]);
+  git(fx.repo, ["switch", "-qc", "develop", "main"]);
+  commitFile(fx.repo, "dev.txt", "issue 12 on develop");
+  const m = git(fx.repo, ["rev-parse", "HEAD"]);
+  git(fx.repo, ["push", "-q", "origin", "develop"]);
+  git(fx.repo, ["switch", "-q", "main"]);
+  const ctx = { ...fx.ctx, ways: INTO_DEVELOP, howFar };
+  const view = { baseRefName: "develop", mergeCommit: { oid: m } };
+  /** @param {"squash" | "merge"} kind @param {string} [head] the pull request's head */
+  const promote = (kind, head = m) => {
+    if (kind === "squash") {
+      git(fx.repo, ["checkout", "-q", "develop", "--", "dev.txt"]);
+      git(fx.repo, ["commit", "-qm", "develop into main (squash)"]);
+    } else git(fx.repo, ["merge", "-q", "--no-ff", "-m", "develop into main", "develop"]);
+    git(fx.repo, ["push", "-q", "origin", "main"]);
+    const landed = git(fx.repo, ["rev-parse", "HEAD"]);
+    return { number: 8, state: "MERGED", baseRefName: "main", headRefName: "develop", headRefOid: head, mergeCommit: { oid: landed } }; // prettier-ignore
+  };
+  const landed = () => readOwnState(fx.repo).changes[0]?.landed;
+  return { ...fx, ctx, view, before, promote, landed };
+}
+
+test("the develop way: develop → main by squash or by a real merge marks the changes landed", async () => {
+  for (const kind of /** @type {const} */ (["squash", "merge"])) {
+    const d = onDevelop();
+    await cleanup(d.ctx, { view: d.view, mainPrs: [d.promote(kind)] });
+    assert.equal(d.landed(), true, kind);
+  }
+});
+
+test("the develop way marks nothing: develop → main not merged yet, its head older than the issue's merge, or the stop at develop", async () => {
+  const notYet = onDevelop();
+  await cleanup(notYet.ctx, { view: notYet.view });
+  assert.equal(notYet.landed(), undefined, "not merged yet");
+  const older = onDevelop();
+  await cleanup(older.ctx, { view: older.view, mainPrs: [older.promote("squash", older.before)] });
+  assert.equal(older.landed(), undefined, "its head does not hold the issue's merge");
+  const atDevelop = onDevelop("merged");
+  await cleanup(atDevelop.ctx, { view: atDevelop.view, mainPrs: [atDevelop.promote("merge")] });
+  assert.equal(atDevelop.landed(), undefined, "the stop is develop");
+});
+
+test("the develop way with the develop → main pull request the chain recorded: read by its number", async () => {
+  const d = onDevelop();
+  const mainView = d.promote("squash");
+  await cleanup({ ...d.ctx, mainPr: 8 }, { view: d.view, mainView });
+  assert.equal(d.landed(), true);
+});
+
+test("a publish resumed after the merge (merge found done, so this call merged nothing) marks the changes landed", async () => {
+  const { repo, ctx } = mergedWithChange();
+  const { merged: _m, pushed: _p, ...resumed } = ctx;
+  await cleanup(resumed);
+  assert.equal(readOwnState(repo).changes[0]?.landed, true);
 });
 
 test("issue x#12 landing marks its own changes, never those of y#12", async () => {

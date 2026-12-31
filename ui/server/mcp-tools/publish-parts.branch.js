@@ -7,6 +7,9 @@ import { prTargetOf } from "../cli/issue-landing.js";
 import { ownerPushRefusal } from "../cli/issuekit-remote.js";
 import { issueNum, refusalText } from "./publish-parts.io.js";
 import { lanes } from "./publish-parts.pr.js";
+import { landingOf } from "./publish-parts.after.tip.js";
+import { markLanded } from "../../lib/own-folder-changes.js";
+import { ownProjectOf } from "../cli/issuekit-worktree.own.js";
 
 /** @typedef {import("./publish-parts.io.js").Io} Io */
 /** @typedef {import("./publish-parts.io.js").PublishCtx} PublishCtx */
@@ -14,9 +17,8 @@ import { lanes } from "./publish-parts.pr.js";
 export const LEVELS = ["main", "master", "develop", "trunk"];
 
 /** `why`: why the branch stays on origin, "" when it is gone.
- * `refused`: the delete was sent and origin did not take it. `mergedInto`: the branch GitHub shows
- * this run's pull request merged into, at the merged commit (none: not confirmed, e.g. queued).
- * @typedef {{ why: string, refused?: boolean, mergedInto?: string }} BranchDelete */
+ * `refused`: the delete was sent and origin did not take it.
+ * @typedef {{ why: string, refused?: boolean }} BranchDelete */
 
 /** Why the remote named origin is not one repository for reads and writes, or "". The delete goes to
  * the push address, the proof was read at the fetch address. @param {Io} x @param {string} cwd */
@@ -31,7 +33,7 @@ async function twoAddresses(x, cwd) {
  * merged at the commit, from this repository, into the branch this run publishes to. An answer
  * that cannot be read shows nothing. @param {Io} x @param {PublishCtx} ctx
  * @param {{ branch: string, sha: string }} m @returns {Promise<{ why: string, into?: string }>} */
-async function mergedAt(x, ctx, { branch, sha }) {
+export async function mergedAt(x, ctx, { branch, sha }) {
   const v = /** @type {{ state?: unknown, headRefOid?: unknown, headRefName?: unknown, baseRefName?: unknown, isCrossRepository?: unknown } | null} */ (
     await x.ghJson(["pr", "view", String(ctx.pr), "--json", "state,headRefOid,headRefName,baseRefName,isCrossRepository"], ctx.mainDir)); // prettier-ignore
   const same = v?.state === "MERGED" && v.headRefName === branch && v.isCrossRepository === false && String(v.headRefOid).toLowerCase() === sha; // prettier-ignore
@@ -40,6 +42,71 @@ async function mergedAt(x, ctx, { branch, sha }) {
   if (!target) return { why: "no way of working is recorded, so its target is not known" };
   if (v.baseRefName !== target) return { why: `pull request #${ctx.pr} went into ${String(v.baseRefName)}, not ${target}` }; // prettier-ignore
   return { why: "", into: target };
+}
+
+/** Is commit `a` an ancestor of (or equal to) `b` in the main checkout? A commit not there: no.
+ * @param {Io} x @param {PublishCtx} ctx @param {string} a @param {string} b */
+const isAncestor = async (x, ctx, a, b) =>
+  (await x.run("git", ["merge-base", "--is-ancestor", a, b], { cwd: ctx.mainDir })).code === 0;
+
+/** @param {unknown} s */
+const oid = (s) => (typeof s === "string" && /^[0-9a-f]{40}$/i.test(s) ? s.toLowerCase() : "");
+
+/** The develop → main pull requests merge-main may have merged: the one the chain recorded
+ * (`ctx.mainPr`, read by its number), else, as on a resume after merge-main, the merged ones from
+ * develop into main. @param {Io} x @param {PublishCtx} ctx @returns {Promise<unknown[]>} */
+async function mainPrsOf(x, ctx) {
+  const { develop, main } = lanes(ctx);
+  const fields = "number,state,headRefOid,headRefName,baseRefName,mergeCommit";
+  if (ctx.mainPr) return [await x.ghJson(["pr", "view", String(ctx.mainPr), "--json", fields], ctx.mainDir)]; // prettier-ignore
+  const rows = await x.ghJson(["pr", "list", "--base", main, "--head", develop, "--state", "merged", "--json", fields, "--limit", "20"], ctx.mainDir); // prettier-ignore
+  return Array.isArray(rows) ? /** @type {unknown[]} */ (rows) : [];
+}
+
+/** The second hop of the develop way: a develop → main pull request GitHub shows merged, whose head
+ * holds the issue's develop merge `m` and whose own merge commit is in origin's main. Its merge
+ * kind (squash, merge, rebase) does not matter. @param {Io} x @param {PublishCtx} ctx @param {string} m */
+async function promotedToMain(x, ctx, m) {
+  const { develop, main } = lanes(ctx);
+  for (const raw of await mainPrsOf(x, ctx)) {
+    const p = /** @type {{ state?: unknown, headRefOid?: unknown, headRefName?: unknown, baseRefName?: unknown, mergeCommit?: { oid?: unknown } } | null} */ (raw); // prettier-ignore
+    const head = oid(p?.headRefOid);
+    const landed = oid(p?.mergeCommit?.oid);
+    if (p?.state !== "MERGED" || p.baseRefName !== main || p.headRefName !== develop || !head || !landed) continue; // prettier-ignore
+    if ((await isAncestor(x, ctx, m, head)) && (await isAncestor(x, ctx, landed, `refs/remotes/origin/${main}`))) return true; // prettier-ignore
+  }
+  return false;
+}
+
+/** Does origin's main carry the issue's pull request (#334)? GitHub shows it (`ctx.pr`) merged at
+ * the head the chain holds into the way's target (mergedAt), with its merge commit M (landingOf);
+ * after a fetch, M is in origin's main (pr-into-main), or on the develop way a merged develop →
+ * main pull request carried M to main (promotedToMain). A merge queue, a develop merge not yet on
+ * main, or any read that fails: no. @param {Io} x @param {PublishCtx} ctx */
+async function mainCarries(x, ctx) {
+  if (!ctx.pr || !ctx.head) return false;
+  const into = (await mergedAt(x, ctx, { branch: ctx.branch, sha: ctx.head })).into;
+  if (!into) return false;
+  const landing = await landingOf(x, ctx);
+  if (!("sha" in landing) || !landing.sha) return false;
+  const { develop, main } = lanes(ctx);
+  const lanesToFetch = into === main ? [main] : [main, develop];
+  if ((await x.run("git", ["fetch", "-q", "origin", ...lanesToFetch], { cwd: ctx.mainDir })).code !== 0) return false; // prettier-ignore
+  if (into === main) return isAncestor(x, ctx, landing.sha, `refs/remotes/origin/${main}`);
+  return promotedToMain(x, ctx, landing.sha);
+}
+
+/** Mark the repo's own folder changes the issue took landed, so `issuekit cleanup` updates the
+ * folder (#334): a squash merge leaves no other trace of them. Only when origin's main is seen to
+ * carry the issue (mainCarries); the caller runs it only when the issue's stop lands on main. This
+ * call need not have merged it itself: a publish resumed after the merge, or with no tree, has `pr`
+ * and `head` from the done checks or the Publish check. Not confirmed: nothing is marked and the
+ * folder waits for a later issue. Not saved (another process holds the list): the next cleanup
+ * judges by content alone. @param {Io} x @param {PublishCtx} ctx */
+export async function landOwnChanges(x, ctx) {
+  if (!(await mainCarries(x, ctx))) return;
+  const { projectDir, repo } = ownProjectOf(ctx.mainDir);
+  markLanded(projectDir, repo, issueNum(ctx));
 }
 
 /** Why GitHub's own records do not allow the delete, or "": the run's pull request merged
@@ -104,9 +171,7 @@ export async function deleteMergedBranch(x, ctx, ownerRefusal = ownerPushRefusal
   const other = notOurs(ctx);
   const m = ctx.merged;
   if (other || !m) return { why: other };
-  const merged = await mergedAt(x, ctx, m);
-  const out = await deleteIt(x, ctx, m, ownerRefusal, merged.why);
-  return merged.into ? { ...out, mergedInto: merged.into } : out;
+  return deleteIt(x, ctx, m, ownerRefusal, (await mergedAt(x, ctx, m)).why);
 }
 
 /** The delete itself, once the merge was read (`merged`: why it is not confirmed, or "").

@@ -12,10 +12,8 @@ import { readIssueDeployLine } from "../cli/issuekit-plumb.deploy.js";
 import { ownerPushRefusal } from "../cli/issuekit-remote.js";
 import { clip, issueNum, parseJson, part, refusalText, refused } from "./publish-parts.io.js";
 import { lanes } from "./publish-parts.pr.js";
-import { deleteMergedBranch } from "./publish-parts.branch.js";
+import { deleteMergedBranch, landOwnChanges } from "./publish-parts.branch.js";
 import { leftoverFix } from "./publish-parts.after.left.js";
-import { markLanded } from "../../lib/own-folder-changes.js";
-import { ownProjectOf } from "../cli/issuekit-worktree.own.js";
 
 /** @typedef {import("./publish-parts.io.js").Io} Io */
 /** @typedef {import("./publish-parts.io.js").RunOut} RunOut */
@@ -212,15 +210,6 @@ export async function cleanupLeft(x, ctx, why) {
   return left;
 }
 
-/** Mark the repo's own folder changes the issue took landed, so `issuekit cleanup` updates the
- * folder (#334): a squash merge leaves no other trace of them. Only after GitHub shows this run's
- * pull request merged into main (deleteMergedBranch's read); a queued merge marks nothing. Not saved (another process holds the list): the next cleanup judges by content alone.
- * @param {PublishCtx} ctx */
-function landOwnChanges(ctx) {
-  const { projectDir, repo } = ownProjectOf(ctx.mainDir);
-  markLanded(projectDir, repo, issueNum(ctx));
-}
-
 /** cleanup: the run's own merged branch deleted on origin (deleteMergedBranch), then `issuekit cleanup
  * --apply` in the main checkout (never the issue worktree), judged by cleanupLeft, not its exit code;
  * its done check is the same result check. When origin refuses the delete, the local side stays too.
@@ -233,8 +222,7 @@ export function cleanupPart(x, ownerRefusal) {
     async (ctx) => {
       const { r, left, fix } = await x.turn(ctx, "cleanup", ctx.mainDir, async () => {
         const gone = branchMustGo(ctx) ? await deleteMergedBranch(x, ctx, ownerRefusal) : { why: "" }; // prettier-ignore
-        // GitHub shows the merge into main: the own folder changes the issue took landed (#334).
-        if ("mergedInto" in gone && gone.mergedInto === lanes(ctx).main) landOwnChanges(ctx);
+        if (branchMustGo(ctx)) await landOwnChanges(x, ctx); // the own folder changes the issue took (#334)
         const r = gone.refused ? null : await x.issuekit(["cleanup", "--apply"], ctx.mainDir);
         const left = await cleanupLeft(x, ctx, gone.why && `: ${gone.why}`);
         return { r, left, fix: left.length ? await leftoverFix(x, ctx, branchMustGo(ctx), gone) : null }; // prettier-ignore

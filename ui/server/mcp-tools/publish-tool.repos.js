@@ -94,7 +94,7 @@ function planBare(r, o, d, kit) {
   const ways = f.ways;
   const parts = kit.bareParts(d, ways, o.howFar);
   const branch = ways?.way === "push-to-main" ? ways.main : (f.pr?.headRefName ?? "");
-  const ctx = { issue: o.issue, projectDir: d.projectDir, mainDir: r.dir, worktree: r.dir, branch, pr: f.pr?.number, mainPr: f.promotion?.number, treeHead: f.mainCommit ?? undefined, child: r.child, ways, howFar: o.howFar, progress: o.progress }; // prettier-ignore
+  const ctx = { issue: o.issue, projectDir: d.projectDir, mainDir: r.dir, worktree: r.dir, branch, pr: f.pr?.number, head: f.pr?.headRefOid ? f.pr.headRefOid.toLowerCase() : undefined, mainPr: f.promotion?.number, treeHead: f.mainCommit ?? undefined, child: r.child, ways, howFar: o.howFar, progress: o.progress }; // prettier-ignore
   /** @param {BlockedRecord | undefined} prior @returns {Promise<RunEnd>} */
   const run = async (prior) => {
     const [end, exit, note] = await kit.landed(d, await runChain(parts, ctx), ways, o.howFar);

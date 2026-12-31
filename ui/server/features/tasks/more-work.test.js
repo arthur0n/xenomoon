@@ -80,6 +80,33 @@ test("no line while the parallel list still has an issue that can start", () => 
   assert.match(String(line({ list: [...waiting, flow(85, "triage")] })), /^MORE WORK: 1 of 3 /);
 });
 
+test("#319: no line while a bug's issue waits for its one short form (Triage or Direction)", () => {
+  /** @param {number} issue @param {string} at @returns {Task} */
+  const bug = (issue, at) => {
+    const t = flow(issue, at);
+    return /** @type {Task} */ ({ ...t, flow: { ...t.flow, route: "bug", request: "two bugs" } });
+  };
+  // The proof's board: #1's cause found (Direction), #2 still at Triage, then at Direction.
+  assert.equal(line({ issue: 1, list: [bug(1, "direction"), bug(2, "triage")] }), null);
+  assert.equal(line({ issue: 1, list: [bug(1, "direction"), bug(2, "direction")] }), null);
+  // #1's form answered (Design) while #2 still waits for its form: still no line.
+  assert.equal(line({ issue: 1, list: [bug(1, "design"), bug(2, "direction")] }), null);
+  // A bug that waits from Triage or Direction had no form yet; from Design it had its form.
+  /** @param {string} from @returns {Task} */
+  const waits = (from) => {
+    const t = bug(2, "waiting-issue");
+    return /** @type {Task} */ ({ ...t, flow: { ...t.flow, from } });
+  };
+  assert.equal(line({ issue: 1, list: [bug(1, "design"), waits("triage")] }), null);
+  assert.equal(line({ issue: 1, list: [bug(1, "design"), waits("direction")] }), null);
+  assert.match(String(line({ issue: 1, list: [bug(1, "design"), waits("design")] })), /^MORE WORK:/); // prettier-ignore
+  forgetAsked();
+  // Pair: each bug had its form: the line comes; and the same board with no route.
+  assert.match(String(line({ issue: 1, list: [bug(1, "design"), bug(2, "contract")] })), /^MORE WORK:/); // prettier-ignore
+  forgetAsked();
+  assert.match(String(line({ issue: 1, list: [flow(1, "direction"), flow(2, "triage")] })), /^MORE WORK:/); // prettier-ignore
+});
+
 test("repos x and y: a bare number in the tag finds its repo-keyed flow, so it is running", () => {
   const list = [aim("parallel", 3, [{ issue: "x#84" }, { issue: 85 }]), flow("x#84", "direction"), flow("x#85", "build")]; // prettier-ignore
   assert.match(String(line({ issue: "x#84", list })), /^MORE WORK: 1 of 3 /);

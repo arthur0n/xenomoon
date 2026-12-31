@@ -89,6 +89,26 @@ export function keepMarkedOut(tag, list, session) {
   return { ...tag, issues: tag.issues.filter((i) => !marked.has(i.issue)) };
 }
 
+/** Steps of a bug's issue (#319) before its one short form is answered: the cause search and the form. */
+const BUG_BEFORE_FORM = new Set(["triage", "direction"]);
+
+/** Does a bug's issue of this chat still wait for its one short form (#319)? The owner's first
+ * form on a bug is goal, done and proof, so the queue question waits until each bug had its form.
+ * Another live session's issues do not count (heldByOther).
+ * @param {Task[]} list @param {string} [session] @returns {boolean} */
+const bugBeforeForm = (list, session) =>
+  list.some((t) => {
+    const s = stateOf(t);
+    // A waiting state keeps the stage it came from: a bug waiting from Triage had no form yet.
+    const stage = s?.from ?? s?.at ?? "";
+    return (
+      isOpenFlow(t) &&
+      s?.route === "bug" &&
+      BUG_BEFORE_FORM.has(stage) &&
+      !(session && heldByOther(list, flowIssueOf(t), session, liveSession))
+    );
+  });
+
 /** The chats asked, session key → the UTC day (YYYY-MM-DD) they were asked on. Memory only; each
  * mark drops the entries of earlier days.
  * @type {Map<string, string>} */
@@ -121,7 +141,8 @@ const FORM =
  * The one line of the board tool when there is room for more work and an interview comes next,
  * else null. Asked at most once a UTC day per chat (`key`); not while the owner paused the work,
  * when the open objective runs its issues one after the other, while its list still has an issue
- * that can start, or with no free place. Only the main agent's call reads it (task-tool.js).
+ * that can start, while a bug's issue still waits for its one short form (#319), or with no free
+ * place. Only the main agent's call reads it (task-tool.js).
  * @param {{ op: string, issue?: string | number, list: Task[], key?: string, now: string, paused: boolean, buildOutside: boolean }} a
  * @returns {string | null} */
 export function moreWorkLine({ op, issue, list, key = "", now, paused, buildOutside }) {
@@ -130,7 +151,7 @@ export function moreWorkLine({ op, issue, list, key = "", now, paused, buildOuts
   // The chat's own goal and its own issues (#271): `key` is its session.
   const session = key || undefined;
   const tag = callerGoal(list, session)?.tag;
-  if (tagHoldsBack(tag, list)) return null;
+  if (tagHoldsBack(tag, list) || bugBeforeForm(list, session)) return null;
   const places = placesOf(tag);
   const free = places - placesTaken(list, buildOutside, session);
   const day = now.slice(0, 10);

@@ -52,6 +52,17 @@ test("no more-work line while the owner paused the work", async () => {
   assert.match(await next(), /MORE WORK/);
 });
 
+test("#319: a bug's move into Direction gives no more-work line while a bug waits for its form", async () => {
+  /** @param {number} issue @param {string} at @param {boolean} bug */
+  const at = (issue, at, bug) => ({ id: `f${issue}`, kind: "flow", owner: "agent", status: "in_progress", title: `#${issue} · ${at}`, flow: { issue: String(issue), at, triage: 0, fix: 0, ...(bug ? { route: "bug", request: "two bugs" } : {}) }, created: "now" }); // prettier-ignore
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(path.join(dir, "tasks.json"), JSON.stringify([at(84, "direction", true), at(85, "triage", true)])); // prettier-ignore
+  assert.doesNotMatch(await next(), /MORE WORK/);
+  // Pair: the same board with no bug route gives the line.
+  writeFileSync(path.join(dir, "tasks.json"), JSON.stringify([at(84, "direction", false), at(85, "triage", false)])); // prettier-ignore
+  assert.match(await next(), /\nMORE WORK:/);
+});
+
 test("op objective: a new tag leaves out the issues the open tag marked done or dropped", () => {
   const issues = [{ issue: 1, mark: "done" }, { issue: 2, mark: "dropped" }, { issue: 3 }];
   mkdirSync(dir, { recursive: true });

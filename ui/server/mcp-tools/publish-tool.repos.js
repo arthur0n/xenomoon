@@ -4,7 +4,6 @@
 // checkout. The first failure stops the call; the board moves once, after every repo went through.
 
 import { issueLabel } from "../../lib/issue-ref.js";
-import { runChain } from "../features/tasks/publish-chain.js";
 
 /** @typedef {import("./publish-tool.js").Deps} Deps */
 /** @typedef {import("../cli/issue-tree.js").RepoTree} RepoTree */
@@ -26,6 +25,7 @@ import { runChain } from "../features/tasks/publish-chain.js";
  *   runTree: (d: Deps, o: RunOpts, tree: RepoTree, parts: ChainPart[], ways: WaysOfWorking | null, prior: BlockedRecord | undefined) => Promise<RunEnd>,
  *   settle: (d: Deps, issue: string, head: string, res: ChainResult, exit: string, prior: BlockedRecord | undefined, note?: string, repo?: string) => string,
  *   bareParts: (d: Deps, ways: WaysOfWorking | null, howFar: HowFar) => ChainPart[],
+ *   bareRun: (d: Deps, parts: ChainPart[], ctx: import("./publish-parts.io.js").PublishCtx) => Promise<ChainResult>,
  *   landed: (d: Deps, res: ChainResult, ways: WaysOfWorking | null, howFar: HowFar) => Promise<[ChainResult, string, string]>,
  * }} Kit */
 /** One repo's run: its name, the head its refusals are saved against, and the run itself.
@@ -78,8 +78,9 @@ function readRepos(d, issue) {
   }
 }
 
-/** A repo that takes part with no tree: its no-tree parts (deploy check, cleanup) in its main
- * checkout, with the branch and pull requests the check read; an open pull request (or nothing
+/** A repo that takes part with no tree: its no-tree parts (the review of its merged pull request
+ * when none passed, #348; deploy check, cleanup) in its main checkout, with the branch and pull
+ * requests the check read, and the kept review (its own repo's only, reviewIsOf); an open pull request (or nothing
  * merged) stops the call naming the repo: nothing guesses a checkout.
  * @param {RepoFacts} r @param {RunOpts} o @param {Deps} d @param {Kit} kit @returns {string | Item} */
 function planBare(r, o, d, kit) {
@@ -94,10 +95,10 @@ function planBare(r, o, d, kit) {
   const ways = f.ways;
   const parts = kit.bareParts(d, ways, o.howFar);
   const branch = ways?.way === "push-to-main" ? ways.main : (f.pr?.headRefName ?? "");
-  const ctx = { issue: o.issue, projectDir: d.projectDir, mainDir: r.dir, worktree: r.dir, branch, pr: f.pr?.number, head: f.pr?.headRefOid ? f.pr.headRefOid.toLowerCase() : undefined, mainPr: f.promotion?.number, treeHead: f.mainCommit ?? undefined, child: r.child, ways, howFar: o.howFar, progress: o.progress }; // prettier-ignore
+  const ctx = { issue: o.issue, projectDir: d.projectDir, mainDir: r.dir, worktree: r.dir, branch, pr: f.pr?.number, head: f.pr?.headRefOid ? f.pr.headRefOid.toLowerCase() : undefined, mainPr: f.promotion?.number, treeHead: f.mainCommit ?? undefined, child: r.child, ways, howFar: o.howFar, review: o.state.review, progress: o.progress }; // prettier-ignore
   /** @param {BlockedRecord | undefined} prior @returns {Promise<RunEnd>} */
   const run = async (prior) => {
-    const [end, exit, note] = await kit.landed(d, await runChain(parts, ctx), ways, o.howFar);
+    const [end, exit, note] = await kit.landed(d, await kit.bareRun(d, parts, ctx), ways, o.howFar);
     return { end, exit, note, prior, rejected: "" };
   };
   return { repo: r.child, head, run };

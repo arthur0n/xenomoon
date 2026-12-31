@@ -14,6 +14,13 @@ Runner: in a project session the orchestrator calls the `publish` tool and the c
   3. Review of the pull request, pinned to the pushed commit. A push after the review needs a new review. A result that opens with `DEGRADED —` posts no receipt, so the merge stays refused.
      After a Publish fix round the review is a re-check: it reads only the fix and the callers of what it changed, with the earlier findings.
   4. CI wait, then the merge of the reviewed commit.
+     A pull request the owner merged by hand at the reviewed commit is not judged by its checks: the CI wait reads "done", with the line "pull request #N is already merged at this commit; its checks do not count", and the merge is already done.
+     The CI wait asks this first, and again after every end that is not ok. A red check on a pull request still open goes to Fix, as before.
+     A pull request merged at another commit stops at the merge: BLOCKED `merge-other-commit`. A sub-agent brings that commit into the issue's folder, then publish is called again and the new head is reviewed.
+     A merge by hand never replaces the review. The issue goes on only when a review let that exact commit through; else the review runs first.
+     With no work folder left, in one repo or several: the merged commit is fetched and reviewed in a temporary folder. Its findings answer FINDINGS. With no folder nobody judges them: call publish again, and they go to Fix.
+     An adopted pull request is one the owner picked from the open pull requests on the card. Merged by hand, it is reviewed the same way, and its checks and merge count as done. A closed one is dropped.
+     A serious finding after a hand merge: Fix, then a new pull request that names the issue, then the adopt card from Fix. The owner's pick replaces the adopted list.
   5. On the develop way, with How far `pull request to main opened` or later: the pull request `develop` → `main`. With How far `merged to main` it is reviewed before its merge. Serious findings never go to Fix: the issue waits for the owner, whose card has two answers, "Merge as it is" (the next publish call merges it) or "Do not merge" (the issue goes to Ready, not published). A decline holds for every issue until a newer acceptance of that commit or a new commit on `develop`.
   6. Deploy check, only at `go live` (a route with a deploy, `goLive: ci`). The tool waits on the run that carries the issue's landing commit.
      No run yet: it reads again for up to 90 s, because the push run may still be starting.

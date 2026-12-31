@@ -169,6 +169,14 @@ export function io(run, clock = {}) {
     const v = /** @type {GhPr | null} */ (await ghJson(["pr", "view", String(pr), "--json", "state"], cwd)); // prettier-ignore
     return v?.state === "MERGED";
   };
+  /** GitHub's view of pull request `pr` for the merged reads (#334, #348), or null: none, or unreadable.
+   * @param {number | undefined} pr @param {string} cwd @returns {Promise<MergeView | null>} */
+  const prMergeView = async (pr, cwd) =>
+    pr ? /** @type {MergeView | null} */ (await ghJson(["pr", "view", String(pr), "--json", MERGE_FIELDS], cwd)) : null; // prettier-ignore
+  /** Is pull request `pr` merged at commit `head` (#348)? Open, closed, merged at another commit or
+   * unreadable: no; no commit given: no, nothing read. @param {number | undefined} pr
+   * @param {string | undefined} head @param {string} cwd */
+  const prMergedAt = async (pr, head, cwd) => !!head && mergedAtHead(await prMergeView(pr, cwd), head); // prettier-ignore
   /** The project's owner/name: the ctx's, else gh's answer in `cwd`, else a refusal.
    * @param {PublishCtx} ctx @param {string} cwd @returns {Promise<{ repo: string } | { out: RunOut }>} */
   const repoOf = async (ctx, cwd) => {
@@ -189,8 +197,17 @@ export function io(run, clock = {}) {
         progressOf(ctx)?.count(what, `waiting for the repo's turn: ${holderText(h)} holds it`);
       },
     });
-  return { run, issuekit, ghJson, prOf, prOfBranch, gitOut, prMerged, repoOf, now, sleep, turn };
+  return { run, issuekit, ghJson, prOf, prOfBranch, gitOut, prMerged, prMergeView, prMergedAt, repoOf, now, sleep, turn }; // prettier-ignore
 }
+
+/** The fields of the merged reads. */
+const MERGE_FIELDS = "state,headRefOid,headRefName,baseRefName,isCrossRepository";
+/** @typedef {{ state?: unknown, headRefOid?: unknown, headRefName?: unknown, baseRefName?: unknown, isCrossRepository?: unknown }} MergeView */
+
+/** Does the view show the pull request merged at commit `head`? The one rule of "merged at this
+ * commit" (#348). @param {MergeView | null} v @param {string | undefined} head @returns {boolean} */
+export const mergedAtHead = (v, head) =>
+  v?.state === "MERGED" && !!head && typeof v.headRefOid === "string" && v.headRefOid.toLowerCase() === head.toLowerCase(); // prettier-ignore
 
 /** @typedef {ReturnType<typeof io>} Io */
 

@@ -5,7 +5,7 @@ import { branchIsForIssue } from "../../lib/branch-issue.js";
 import { issueLabel, parseIssueRef } from "../../lib/issue-ref.js";
 import { prTargetOf } from "../cli/issue-landing.js";
 import { ownerPushRefusal } from "../cli/issuekit-remote.js";
-import { issueNum, refusalText } from "./publish-parts.io.js";
+import { issueNum, mergedAtHead, refusalText } from "./publish-parts.io.js";
 import { lanes } from "./publish-parts.pr.js";
 import { landingOf } from "./publish-parts.after.tip.js";
 import { markLanded } from "../../lib/own-folder-changes.js";
@@ -34,10 +34,8 @@ async function twoAddresses(x, cwd) {
  * that cannot be read shows nothing. @param {Io} x @param {PublishCtx} ctx
  * @param {{ branch: string, sha: string }} m @returns {Promise<{ why: string, into?: string }>} */
 export async function mergedAt(x, ctx, { branch, sha }) {
-  const v = /** @type {{ state?: unknown, headRefOid?: unknown, headRefName?: unknown, baseRefName?: unknown, isCrossRepository?: unknown } | null} */ (
-    await x.ghJson(["pr", "view", String(ctx.pr), "--json", "state,headRefOid,headRefName,baseRefName,isCrossRepository"], ctx.mainDir)); // prettier-ignore
-  const same = v?.state === "MERGED" && v.headRefName === branch && v.isCrossRepository === false && String(v.headRefOid).toLowerCase() === sha; // prettier-ignore
-  if (!same) return { why: `pull request #${ctx.pr} does not read as merged at ${sha.slice(0, 7)}` }; // prettier-ignore
+  const v = await x.prMergeView(ctx.pr, ctx.mainDir);
+  if (!v || !mergedAtHead(v, sha) || v.headRefName !== branch || v.isCrossRepository !== false) return { why: `pull request #${ctx.pr} does not read as merged at ${sha.slice(0, 7)}` }; // prettier-ignore
   const target = ctx.ways && prTargetOf(ctx.ways);
   if (!target) return { why: "no way of working is recorded, so its target is not known" };
   if (v.baseRefName !== target) return { why: `pull request #${ctx.pr} went into ${String(v.baseRefName)}, not ${target}` }; // prettier-ignore

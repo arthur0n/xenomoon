@@ -66,7 +66,8 @@ const readers = (prs, pr = {}, o = {}) => ({
 
 /** A tool over fake parts; adopted pull requests 12 and 11 open (listed in that order).
  * @param {{ prs?: Map<number, "OPEN" | "MERGED" | "CLOSED">, pr?: Record<string, unknown>,
- *   unlisted?: number[], view?: Record<number, Record<string, unknown>> }} [o] */
+ *   unlisted?: number[], view?: Record<number, Record<string, unknown>>,
+ *   passed?: number[], findings?: number[] }} [o] `passed`: a review passed on their commit (#348); `findings`: their review asks for Fix */
 function rig(o = {}) {
   const prs = o.prs ?? new Map([[12, "OPEN"], [11, "OPEN"]]); // prettier-ignore
   /** @type {string[]} */ const ran = [];
@@ -80,8 +81,9 @@ function rig(o = {}) {
       if (name === "review" && pr) reviews.set(pr, ctx.review);
       ran.push(pr && name !== "cleanup" ? `${name}#${pr}` : name);
       if (name === "merge" && pr) prs.set(pr, "MERGED");
+      if (name === "review" && pr && o.findings?.includes(pr)) return { repair: /** @type {const} */ (true), text: "P1: leak" }; // prettier-ignore
       return OK;
-    } }]), // prettier-ignore
+    }, ...(name === "review" ? { done: (/** @type {Record<string, unknown>} */ ctx) => !!o.passed?.includes(Number(ctx.pr)) } : {}) }]), // prettier-ignore
   );
   /** @type {import("./publish-parts.io.js").Run} */
   const adoptRun = async (cmd, args) => {
@@ -229,6 +231,44 @@ test("an unlisted newer open pull request blocks nothing: the approved one is me
   assert.match(out, /\nPR #12 cites the issue and was not on the adopt card; adopt again to include it\.$/); // prettier-ignore
   assert.deepEqual(r.ran, ["review#11", "ci-wait#11", "merge#11", "cleanup"]);
   assert.equal(r.prs.get(12), "OPEN");
+});
+
+test("#348: an adopted pull request merged by hand is reviewed in a temporary folder of its commit; its checks and merge count as done", async () => {
+  const prs = new Map([[11, /** @type {const} */ ("MERGED")], [12, /** @type {const} */ ("OPEN")]]); // prettier-ignore
+  const r = rig({ prs });
+  const out = await r.call();
+  assert.match(out, /^PUBLISHED: #159 is now at Waiting for the proof\.\n- review #11: done\n- ci-wait #11: done\n- merge #11: done\n- review #12: done/); // prettier-ignore
+  assert.deepEqual(r.ran, ["review#11", "ci-wait#11", "merge#11", "review#12", "ci-wait#12", "merge#12", "cleanup"]); // prettier-ignore
+  const adds = r.calls.filter((c) => c[1] === "worktree" && c[2] === "add").map((c) => c.at(-1));
+  assert.deepEqual(adds, [sha(11), sha(12)]);
+  // Fetched by its pull request's ref with the target branch, never by its branch name.
+  assert.ok(r.calls.some((c) => c.join(" ") === "git fetch -q origin refs/pull/11/head main"));
+});
+
+test("#348: a merged adopted pull request with a passed review is not reviewed again; a closed one is still dropped", async () => {
+  seed({ adopted: [10, 11, 12] });
+  const prs = new Map([[10, /** @type {const} */ ("CLOSED")], [11, /** @type {const} */ ("MERGED")], [12, /** @type {const} */ ("MERGED")]]); // prettier-ignore
+  const r = rig({ prs, passed: [11] });
+  const out = await r.call();
+  assert.match(out, /^PUBLISHED: #159 is now at Waiting for the proof\.\n- ci-wait #11: done\n- merge #11: done\n- review #12: done\n/); // prettier-ignore
+  assert.deepEqual(r.ran, ["ci-wait#11", "merge#11", "review#12", "ci-wait#12", "merge#12", "cleanup"]); // prettier-ignore
+});
+
+test("#348: a refusal saved on a merged adopted pull request's head stands unchanged: nothing runs", async () => {
+  const { blockedKey } = await import("../features/tasks/flow-blocked.js");
+  const blocked = { key: blockedKey({ head: sha(11), code: "review-missing-commit" }), code: "review-missing-commit", text: "missing", part: "review #11", at: NOW }; // prettier-ignore
+  seed({ adopted: [11], blocked });
+  const r = rig({ prs: new Map([[11, /** @type {const} */ ("MERGED")]]) });
+  assert.match(await r.call(), /^Nothing changed since the last refusal/);
+  assert.deepEqual(r.ran, []);
+});
+
+test("#348: findings on a merged adopted pull request go to Fix", async () => {
+  const prs = new Map([[11, /** @type {const} */ ("MERGED")], [12, /** @type {const} */ ("OPEN")]]); // prettier-ignore
+  const r = rig({ prs, findings: [11] });
+  assert.match(await r.call(), /^BACK TO FIX: review — P1: leak\./);
+  assert.deepEqual(r.ran, ["review#11"]);
+  assert.equal(flowNow()?.at, "fix");
 });
 
 test("a finished adoption ends: the exit of Publish drops `adopted`; a repair keeps it", () => {

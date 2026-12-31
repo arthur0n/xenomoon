@@ -11,7 +11,7 @@ import { reviewFindings } from "../features/tasks/tasks-store.wait.js";
 import { DEFAULT_DEVELOP } from "../../lib/ways-of-working.js";
 import { keptFindings, readSentToFix } from "./codex-tool.pr-recheck.js";
 import { progressOf } from "./publish-progress.js";
-import { clip, issueNum, parseJson, part, refusalText, refused, refusedOrConflict } from "./publish-parts.io.js"; // prettier-ignore
+import { clip, issueNum, mergedAtHead, parseJson, part, refusalText, refused, refusedOrConflict } from "./publish-parts.io.js"; // prettier-ignore
 import { startHeldTests } from "./publish-parts.tests.js";
 
 /** @typedef {import("./publish-parts.io.js").Io} Io */
@@ -367,14 +367,23 @@ export async function watchChecks(x, pr, cwd, timeoutMs, live) {
 
 /** ci-wait: in a repo that holds its tests (#256) starts them on the reviewed head first
  * (startHeldTests), then watches the pull request's own checks (watchChecks). No done check: it
- * reads the checks each time. @param {Io} x @param {number} timeoutMs @returns {ChainPart} */
+ * reads the checks each time. A pull request merged at the chain's head (#348) is done with a line
+ * saying so: asked first, and again after every end that is not ok, so a red check of a merge made
+ * by hand never sends it to Fix. @param {Io} x @param {number} timeoutMs @returns {ChainPart} */
 export function ciWaitPart(x, timeoutMs) {
   return part("ci-wait", async (ctx) => {
     if (!ctx.pr) return { blocked: "ci-no-pull-request", text: "The CI wait has no pull request number; nothing was waited for." }; // prettier-ignore
+    const pr = ctx.pr;
+    /** @returns {Promise<PartResult | null>} */
+    const mergedHere = async () => ((await x.prMergedAt(pr, ctx.head, ctx.worktree)) ? { ok: true, note: `pull request #${pr} is already merged at this commit; its checks do not count` } : null); // prettier-ignore
+    const end = async (/** @type {PartResult} */ r) =>
+      "ok" in r ? r : ((await mergedHere()) ?? r);
+    const early = await mergedHere();
+    if (early) return early;
     const sha = reviewPassedAtHead(ctx) ? ctx.head : undefined;
-    const stop = await startHeldTests(x, { ctx, pr: ctx.pr, sha, cwd: ctx.worktree, part: "merge" }); // prettier-ignore
-    if (stop) return stop;
-    return watchChecks(x, ctx.pr, ctx.worktree, timeoutMs, { progress: progressOf(ctx), stage: "ci-wait" }); // prettier-ignore
+    const stop = await startHeldTests(x, { ctx, pr, sha, cwd: ctx.worktree, part: "merge" });
+    if (stop) return end(stop);
+    return end(await watchChecks(x, pr, ctx.worktree, timeoutMs, { progress: progressOf(ctx), stage: "ci-wait" })); // prettier-ignore
   });
 }
 
@@ -387,9 +396,9 @@ export const reviewPassedAtHead = (ctx) =>
   !!ctx.reviewed &&
   ctx.reviewed.head === ctx.head;
 
-/** merge: done when the pull request is merged; else `issuekit pr merge <PR#> --when-green
- * --expect-head <head>` (the merge takes only the reviewed head, #163), and only after the review
- * passed on the head commit (else blocked, nothing spawned).
+/** merge: done when the pull request is merged at the chain's head (#348); in the repo's turn read
+ * again (mergeInTurn: merged at another commit stops); else `issuekit pr merge <PR#> --when-green --expect-head <head>` (the merge takes only the
+ * reviewed head, #163), and only after the review passed on the head commit (else blocked, nothing spawned).
  * @param {Io} x @returns {ChainPart} */
 export function mergePart(x) {
   return part(
@@ -397,12 +406,25 @@ export function mergePart(x) {
     async (ctx) => {
       if (!reviewPassedAtHead(ctx))
         return { blocked: "merge-no-receipt", text: `No review has passed on the pull request's head commit ${String(ctx.head ?? "(unknown)").slice(0, 12)} in this run, so nothing was merged.` }; // prettier-ignore
-      const r = await x.turn(ctx, "merge", ctx.worktree, () => x.issuekit(["pr", "merge", String(ctx.pr), "--when-green", "--expect-head", String(ctx.head)], ctx.worktree)); // prettier-ignore
-      if (r.code !== 0) return refusedOrConflict("merge", r);
-      return { ok: true, facts: { merged: { branch: ctx.branch, sha: String(ctx.head) } } };
+      return x.turn(ctx, "merge", ctx.worktree, () => mergeInTurn(x, ctx));
     },
-    (ctx) => x.prMerged(ctx.pr, ctx.worktree),
+    (ctx) => x.prMergedAt(ctx.pr, ctx.head, ctx.worktree),
   );
+}
+
+/** The merge inside the repo's turn (#348): read once more; merged at the head → ok, nothing spawned
+ * and no `merged` fact (this call merged nothing); merged at another commit → `merge-other-commit`,
+ * naming how that commit comes into the issue's folder; open or unreadable → `issuekit pr merge`.
+ * @param {Io} x @param {PublishCtx} ctx @returns {Promise<PartResult>} */
+async function mergeInTurn(x, ctx) {
+  const v = await x.prMergeView(ctx.pr, ctx.worktree);
+  if (mergedAtHead(v, ctx.head)) return { ok: true };
+  const head = String(ctx.head);
+  if (v?.state === "MERGED")
+    return { blocked: "merge-other-commit", text: `Pull request #${ctx.pr} was merged at commit ${String(v.headRefOid).slice(0, 12)}, not at the reviewed commit ${head.slice(0, 12)}. Bring that commit into the issue's folder (a sub-agent runs \`git fetch origin refs/pull/${ctx.pr}/head\` and \`git merge --ff-only FETCH_HEAD\` there), then call publish again: its new head is reviewed` }; // prettier-ignore
+  const r = await x.issuekit(["pr", "merge", String(ctx.pr), "--when-green", "--expect-head", head], ctx.worktree); // prettier-ignore
+  if (r.code !== 0) return refusedOrConflict("merge", r);
+  return { ok: true, facts: { merged: { branch: ctx.branch, sha: head } } };
 }
 
 /** The develop and main branch names of the project. @param {PublishCtx} ctx */

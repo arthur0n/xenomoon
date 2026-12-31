@@ -34,6 +34,7 @@ import { adoptDefaults, publishAdopted } from "./publish-tool.adopt.js";
 import { readIssueHowFar } from "./publish-tool.ctx.js";
 import { findingsAnswer, findingsRoute, fixText, rejectedNote, waitForRejectedP0 } from "./publish-tool.findings.js"; // prettier-ignore
 import { publishRepos } from "./publish-tool.repos.js";
+import { reviewFirst } from "./publish-tool.merged.js";
 import { keepReview, moveTo, ownerStop, reviewOfRun } from "./publish-tool.stopped.js";
 
 /** @typedef {(obj: import("../../lib/types.js").OutMsg) => void} Send */
@@ -82,13 +83,13 @@ export const PUBLISH_DESCRIPTION =
  * gh reads, another commit's deploy, the board's exit check, the pause, the sync hold), so they are re-run.
  * The `review-main-*` ones (#189) hang on the develop → main pull request, not on the issue tree's head
  * the refusal is saved against: a new call reads that pull request again. */
-export const RETRYABLE = new Set(["pr-head-time-limit", "ci-time-limit", "ci-cancelled", "ci-wait-refused", "deploy-time-limit", "deploy-no-run", "deploy-cancelled", "deploy-gh-error", "deploy-history-incomplete", "deploy-unsettled", "deploy-other-commit", "exit-refused", "paused", "sync-hold", "review-main-head-moving", "review-main-unread", "review-main-fetch-refused", "review-main-declined", "security-review", TESTS_NOT_STARTED, ...ADOPT_RETRYABLE]); // prettier-ignore
+export const RETRYABLE = new Set(["pr-head-time-limit", "ci-time-limit", "ci-cancelled", "ci-wait-refused", "deploy-time-limit", "deploy-no-run", "deploy-cancelled", "deploy-gh-error", "deploy-history-incomplete", "deploy-unsettled", "deploy-other-commit", "exit-refused", "paused", "sync-hold", "review-main-head-moving", "review-main-unread", "review-main-fetch-refused", "review-fetch-refused", "review-main-declined", "security-review", TESTS_NOT_STARTED, ...ADOPT_RETRYABLE]); // prettier-ignore
 const NOTHING_RUN = "Nothing was run.";
 const STOP_HERE =
   "Tell the owner this once, in these words. Do not retry, do not move the issue, do not open a card."; // prettier-ignore
 /** The waits the session itself may run again, without the owner's retry (#163, #189), and its
  * words. `security-review` (#255): after a reason is written, or later when Claude could not finish. */
-const CALL_AGAIN = new Set(["pr-head-time-limit", "review-main-head-moving", "security-review"]);
+const CALL_AGAIN = new Set(["pr-head-time-limit", "review-main-head-moving", "security-review", "merge-other-commit"]); // prettier-ignore
 const CALL_AGAIN_TEXT = "Call publish again when you are ready; the owner's retry is not needed.";
 
 /** The sync hold's refusal: the hold file named. @param {string} file */
@@ -382,6 +383,17 @@ function bareParts(d, ways, howFar) {
   return names.flatMap((n) => (d.parts[n] ? [holdFirst(d, staged(d.parts[n]))] : []));
 }
 
+/** A run with no tree (#348): the review of the merged pull request first (reviewFirst, unless one
+ * passed on its commit), then the no-tree `parts`; a review that did not pass ends the run there.
+ * @param {Deps} d @param {ChainPart[]} parts @param {import("./publish-parts.io.js").PublishCtx} ctx
+ * @returns {Promise<ChainResult>} */
+async function bareRun(d, parts, ctx) {
+  const first = await reviewFirst(d, (p) => holdFirst(d, staged(p)), ctx, chainFor(ctx.ways, /** @type {HowFar} */ (ctx.howFar))); // prettier-ignore
+  if (first?.failed) return first;
+  const res = await runChain(parts, { ...ctx, ...first?.ctx });
+  return first ? { ...res, steps: [...first.steps, ...res.steps] } : res;
+}
+
 /** True at a workspace of 2+ repos (#198); a manifest that cannot be read is not one here (the
  * locator already said why). @param {Deps} d */
 function manyRepos(d) {
@@ -429,12 +441,12 @@ async function withoutTree(d, issue, tree, { ways, howFar, retry, state, again, 
   if ("no" in got) return refuse(got.no);
   const { f, branch } = got;
   const parts = bareParts(d, ways, howFar);
-  const ctx = { issue, projectDir: d.projectDir, mainDir: tree.main, worktree: tree.main, branch, pr: f.pr?.number, head: f.pr?.headRefOid ? f.pr.headRefOid.toLowerCase() : undefined, mainPr: f.promotion?.number, treeHead: f.mainCommit ?? undefined, ways, howFar, progress }; // prettier-ignore
+  const ctx = { issue, projectDir: d.projectDir, mainDir: tree.main, worktree: tree.main, branch, pr: f.pr?.number, head: f.pr?.headRefOid ? f.pr.headRefOid.toLowerCase() : undefined, mainPr: f.promotion?.number, treeHead: f.mainCommit ?? undefined, ways, howFar, review: state.review, progress }; // prettier-ignore
   const head = [f.pr?.headRefOid, f.mainCommit].find(Boolean) ?? "unknown";
   const same = unchanged(state, head, again);
   if (same) return same;
   retry();
-  const [res, exit, note] = await landed(d, await runChain(parts, ctx), ways, howFar);
+  const [res, exit, note] = await landed(d, await bareRun(d, parts, ctx), ways, howFar);
   return settle(d, issue, head, res, exit, again ? undefined : state.blocked, note);
 }
 
@@ -512,7 +524,7 @@ async function publishWork(issue, state, again, d, progress) {
 }
 
 /** What publish-tool.repos.js runs with (#198). @param {() => void} retry */
-const kitOf = (retry) => ({ unchanged, partsOf, retry, runTree, settle, bareParts, landed });
+const kitOf = (retry) => ({ unchanged, partsOf, retry, runTree, settle, bareParts, bareRun, landed }); // prettier-ignore
 
 /** What publish-tool.adopt.js runs with (#221). @param {boolean} again @param {string} issue
  * @param {FlowState} state @param {Deps} d */

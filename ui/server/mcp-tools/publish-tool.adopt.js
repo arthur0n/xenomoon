@@ -1,7 +1,8 @@
 // Publish of an adopted issue (#221 slice 2): the flow carries the `adopted` list (the adopt card's
 // pick, tasks-store.wait.adopt.js: the pull requests the owner saw), so its work is those of them
 // still open, built outside the flow. Each is read from GitHub by its number first, before any
-// work-folder lookup (a merged one is done, a closed one dropped); an open citing one not in the
+// work-folder lookup (a merged one is reviewed unless a review passed on its commit, #348; a closed
+// one dropped); an open citing one not in the
 // list is not merged, blocks nothing and is named in the answer. They are handled lowest number first: each read (a fork, a draft or one whose base is no
 // longer the way's target is blocked, publish-parts.adopt.js), then its
 // review, CI wait and merge in a temporary worktree detached at its head (inDetachedTree), the merge
@@ -17,6 +18,7 @@ import { defaultRun, io } from "./publish-parts.io.js";
 import { adoptedHead } from "./publish-parts.adopt.js";
 import { inDetachedTree } from "./publish-parts.main.js";
 import { keepReview } from "./publish-tool.stopped.js";
+import { reviewFirst } from "./publish-tool.merged.js";
 
 /** @typedef {import("./publish-tool.js").Deps} Deps */
 /** @typedef {import("../../lib/types.js").FlowState} FlowState */
@@ -125,8 +127,48 @@ export async function publishAdopted(d, o, kit) {
   return extra ? `${said}\n${extra}` : said;
 }
 
+/** One run of an adopted pull request: its chain's result, the head and branch it ran on; or a
+ * refusal of no part (`refused`, saved against `head`), or the answer of a refusal that stands
+ * unchanged on its head (`same`). @typedef {{ res: ChainResult, head: string, branch: string }
+ *   | { refused: { blocked: string, text: string }, head: string } | { same: string }} One */
+/** @typedef {Record<string, unknown> & { pr: number }} OneCtx */
+
+/** An open adopted pull request: its read (adoptedHead), then the per-pull-request parts in a
+ * worktree detached at its head. @param {import("./publish-parts.io.js").Io} x
+ * @param {ChainPart[]} per @param {OneCtx} ctx @param {AdoptedPr} p
+ * @param {{ target: string, stands: (head: string) => string | null }} o @returns {Promise<One>} */
+async function openOne(x, per, ctx, p, o) {
+  const mainDir = String(ctx.mainDir);
+  const got = await adoptedHead(x, mainDir, p, o.target);
+  if ("blocked" in got) return { refused: got, head: `pr-${p.number}` };
+  const same = o.stands(got.head);
+  if (same) return { same };
+  const at = { ...ctx, branch: got.branch, head: got.head };
+  const res = await inDetachedTree(x, mainDir, got.head, "adopt", (dir) => runChain(per, { ...at, worktree: dir })); // prettier-ignore
+  if ("refused" in res) return { refused: /** @type {{ blocked: string, text: string }} */ (res.refused), head: got.head }; // prettier-ignore
+  return { res, head: got.head, branch: got.branch };
+}
+
+/** A merged adopted pull request (#348), never through adoptedHead: the `unchanged` check on its
+ * head, its review unless one passed on its merged commit (reviewFirst), then its CI wait and merge
+ * in the main checkout, both done there by the merged-at-this-commit rule.
+ * @param {Deps} d @param {AdoptKit} kit @param {OneCtx} ctx @param {AdoptedPr} p
+ * @param {{ names: string[], rest: ChainPart[], stands: (head: string) => string | null }} o
+ * @returns {Promise<One>} */
+async function mergedOne(d, kit, ctx, p, o) {
+  const head = String(p.headRefOid).toLowerCase();
+  const branch = String(p.headRefName);
+  const same = o.stands(head);
+  if (same) return { same };
+  const at = { ...ctx, branch, head, worktree: ctx.mainDir };
+  const first = await reviewFirst(d, (q) => kit.guard(d, q), /** @type {import("./publish-parts.io.js").PublishCtx} */ (/** @type {unknown} */ (at)), o.names); // prettier-ignore
+  if (first?.failed) return { res: first, head, branch };
+  const rest = await runChain(o.rest, { ...at, ...first?.ctx });
+  return { res: first ? { ...rest, steps: [...first.steps, ...rest.steps] } : rest, head, branch };
+}
+
 /** The adopted pull requests (`o.adopted`, read by number) still open, lowest number first, each
- * checked, reviewed, waited for and merged (a merged one is done, a closed one dropped); then the
+ * checked, reviewed, waited for and merged (a merged one: mergedOne; a closed one dropped); then the
  * parts after the merge and the exit move.
  * @param {Deps} d @param {AdoptOpts} o @param {AdoptKit} kit @param {ReturnType<typeof reads>} r
  * @returns {Promise<string>} */
@@ -146,23 +188,23 @@ async function mergeAdopted(d, o, kit, r) {
   /** @type {{ branch: string, pr: number } | undefined} */
   let last;
   kit.retry();
-  for (const p of listed.prs.filter((q) => q.state !== "MERGED" && q.state !== "CLOSED")) {
+  const stands = (/** @type {string} */ h) => kit.unchanged(state, h, again);
+  const rest = per.filter((q) => q.name !== "review");
+  /** @param {AdoptedPr} p @param {OneCtx} ctx @returns {Promise<One>} */
+  const runOne = (p, ctx) => (p.state === "MERGED" ? mergedOne(d, kit, ctx, p, { names, rest, stands }) : openOne(x, per, ctx, p, { target: listed.target, stands })); // prettier-ignore
+  for (const p of listed.prs.filter((q) => q.state !== "CLOSED")) {
     const n = p.number;
-    const got = await adoptedHead(x, mainDir, p, listed.target);
-    if ("blocked" in got) return kit.settle(d, issue, `pr-${n}`, refusedAt(all, `adopt #${n}`, got), "", prior); // prettier-ignore
-    const same = kit.unchanged(state, got.head, again);
-    if (same) return same;
-    head = got.head;
     // A kept review (its findings, their rejections) belongs to one pull request: another gets a full review.
     const review = state.review?.pr === n ? state.review : undefined;
-    const ctx = { ...base, branch: got.branch, pr: n, head: got.head, review };
-    const res = await inDetachedTree(x, mainDir, got.head, "adopt", (dir) => runChain(per, { ...ctx, worktree: dir })); // prettier-ignore
-    if ("refused" in res) return kit.settle(d, issue, head, refusedAt(all, `adopt #${n}`, /** @type {{ blocked: string, text: string }} */ (res.refused)), "", prior); // prettier-ignore
-    all = joined(all, res, n);
+    const one = await runOne(p, { ...base, pr: n, review });
+    if ("same" in one) return one.same;
+    if ("refused" in one) return kit.settle(d, issue, one.head, refusedAt(all, `adopt #${n}`, one.refused), "", prior); // prettier-ignore
+    head = one.head;
+    all = joined(all, one.res, n);
     // A pass (or the owner's acceptance) on this pull request ends the review kept for it (#164).
-    if (review && res.ctx.reviewed) keepReview(d, issue, null);
-    if (res.failed) return kit.settle(d, issue, head, all, "", prior);
-    last = { branch: got.branch, pr: n };
+    if (review && one.res.ctx.reviewed) keepReview(d, issue, null);
+    if (one.res.failed) return kit.settle(d, issue, head, all, "", prior);
+    if (p.state !== "MERGED") last = { branch: one.branch, pr: n };
   }
   const at = last ?? mergedBefore(listed.prs, issue);
   if (typeof at === "string") return at;

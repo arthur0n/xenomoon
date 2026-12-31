@@ -52,6 +52,8 @@ function rig(o = {}) {
   /** @type {{ type: string, phase?: string, text?: string }[]} */ const sent = [];
   /** @type {Partial<Record<string, ChainPart>>} */
   const parts = Object.fromEntries(PART_ORDER.map((name) => [name, { name, run: o.run?.[name] ?? (() => ({ ok: true })) }])); // prettier-ignore
+  // With no tree a review passed on the merged commit (#348): no review runs there.
+  /** @type {any} */ (parts.review).done = (/** @type {Record<string, unknown>} */ ctx) => ctx.worktree === ctx.mainDir; // prettier-ignore
   if (o.landed) parts["deploy-landed"] = { name: "deploy-landed", run: () => /** @type {PartResult} */ (o.landed) }; // prettier-ignore
   const deps = {
     projectDir: scratch,

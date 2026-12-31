@@ -76,6 +76,60 @@ test("repair after a merge (#189): push not done, a new pull request is opened, 
   assert.ok(f.calls.includes(`issuekit pr merge 8 --when-green --expect-head ${HEAD} @/p-159`));
 });
 
+// #348: a pull request merged by hand at the chain's head is not judged by its checks.
+const MERGED = "gh pr view 7 --json state,headRefOid,headRefName,baseRefName,isCrossRepository";
+/** @param {string} state @param {string} [head] */
+const view = (state, head = HEAD) => ok(JSON.stringify({ state, headRefOid: head }));
+const RED = /** @type {[string, RunOut][]} */ ([[WATCH, fail("", "X pages")], ["gh pr checks 7 --json name,bucket,link", checks([{ name: "pages", bucket: "fail" }])]]); // prettier-ignore
+const DONE_LINE = { ok: true, note: "pull request #7 is already merged at this commit; its checks do not count" }; // prettier-ignore
+
+test("ci-wait (#348): merged at this commit → done with the line, asked first: no check is read", async () => {
+  const { p, f } = parts([[MERGED, view("MERGED")], ...RED]);
+  assert.deepEqual(await p["ci-wait"].run(ctxOf({ pr: 7, head: HEAD })), DONE_LINE);
+  assert.deepEqual(f.calls, [`${MERGED} @/p-159`]);
+});
+
+test("ci-wait (#348): merged by hand while the checks ran, one red → done with the line, not Fix", async () => {
+  const { p } = parts([[MERGED, [view("OPEN"), view("MERGED")]], ...RED]);
+  assert.deepEqual(await p["ci-wait"].run(ctxOf({ pr: 7, head: HEAD })), DONE_LINE);
+});
+
+test("ci-wait (#348): still open with a red check → back to Fix, as today; merged at another commit too", async () => {
+  const red = { repair: true, text: "The checks of pull request #7 failed: pages" };
+  const open = parts([[MERGED, view("OPEN")], ...RED]);
+  assert.deepEqual(await open.p["ci-wait"].run(ctxOf({ pr: 7, head: HEAD })), red);
+  const other = parts([[MERGED, view("MERGED", OLD)], ...RED]);
+  assert.deepEqual(await other.p["ci-wait"].run(ctxOf({ pr: 7, head: HEAD })), red);
+});
+
+test("merge (#348): merged at another commit stops, nothing merged; merged at this commit is done", async () => {
+  const reviewed = ctxOf({ pr: 7, head: HEAD, reviewed: { head: HEAD, verdict: "pass" } });
+  const other = parts([
+    [MERGED, view("MERGED", OLD)],
+    ["issuekit pr merge 7", ok("merged")],
+  ]);
+  assert.equal(await other.p.merge.done(reviewed), false);
+  const r = await other.p.merge.run(reviewed);
+  assert.equal(r.blocked, "merge-other-commit");
+  assert.match(String(r.text), /^Pull request #7 was merged at commit bbbbbbbbbbbb, not at the reviewed commit aaaaaaaaaaaa/); // prettier-ignore
+  assert.equal(
+    other.f.calls.some((c) => c.startsWith("issuekit pr merge")),
+    false,
+  );
+  assert.equal(await parts([[MERGED, view("MERGED")]]).p.merge.done(ctxOf({ pr: 7, head: HEAD })), true); // prettier-ignore
+});
+
+test("merge (#348): merged by hand at this commit between the done check and the turn → ok, nothing spawned, no merged fact", async () => {
+  const reviewed = ctxOf({ pr: 7, head: HEAD, reviewed: { head: HEAD, verdict: "pass" } });
+  const { p, f } = parts([[MERGED, [view("OPEN"), view("MERGED")]], ["issuekit pr merge 7", ok("merged")]]); // prettier-ignore
+  assert.equal(await p.merge.done(reviewed), false);
+  assert.deepEqual(await p.merge.run(reviewed), { ok: true });
+  assert.equal(
+    f.calls.some((c) => c.startsWith("issuekit pr merge")),
+    false,
+  );
+});
+
 test("merge (#162): a rejected verdict on the head passes the guard and merges with --expect-head; one of an old head does not", async () => {
   const OLDER = "b".repeat(40);
   const { p, f } = parts([["issuekit pr merge 7", ok("merged")]]);
@@ -84,5 +138,5 @@ test("merge (#162): a rejected verdict on the head passes the guard and merges w
   assert.deepEqual(f.calls, []);
   const now = await p.merge.run(ctxOf({ pr: 7, head: HEAD, reviewed: /** @type {any} */ ({ head: HEAD, verdict: "rejected" }) })); // prettier-ignore
   assert.equal(now.ok, true);
-  assert.deepEqual(f.calls, [`issuekit pr merge 7 --when-green --expect-head ${HEAD} @/p-159`]);
+  assert.deepEqual(f.calls, [`${MERGED} @/p-159`, `issuekit pr merge 7 --when-green --expect-head ${HEAD} @/p-159`]); // prettier-ignore
 });

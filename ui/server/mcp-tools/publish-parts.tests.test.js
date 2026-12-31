@@ -13,6 +13,9 @@ const VIEW = "gh pr view 7 --json labels,mergeable";
 const ADD = "gh pr edit 7 --add-label run-tests";
 const REMOVE = "gh pr edit 7 --remove-label run-tests";
 const WATCH = "gh pr checks 7 --watch --fail-fast --interval 15";
+/** The read "merged at this commit?" (#348), first and after an end that is not ok. */
+const MERGED = "gh pr view 7 --json state,headRefOid,headRefName,baseRefName,isCrossRepository";
+const OPEN_VIEW = ok(JSON.stringify({ state: "OPEN", headRefOid: HEAD }));
 const NO_RUN = ok("[]");
 const A_RUN = ok(JSON.stringify([{ databaseId: 55, displayTitle: "run-tests", name: "ci", status: "in_progress" }])); // prettier-ignore
 const RUN_VIEW = /** @type {[string, RunOut]} */ ([`gh run view 55 -R ${REPO}`, ok(JSON.stringify({ status: "in_progress", jobs: [] }))]); // prettier-ignore
@@ -35,7 +38,7 @@ test("ci-wait (#256): a repo without the label run-tests → no label put on, no
     [WATCH, ok()],
   ]);
   assert.deepEqual(await c.run(), { ok: true });
-  assert.deepEqual(c.keys(), [LABEL, `${WATCH}`]);
+  assert.deepEqual(c.keys(), [MERGED, LABEL, `${WATCH}`]);
   assert.deepEqual(c.sleeps, []);
 });
 
@@ -60,7 +63,7 @@ test("ci-wait (#256): held, the pull request has the label but no run on the rev
 test("ci-wait (#256): held, a run already started on the reviewed commit → no label change, the checks are watched", async () => {
   const c = ciWait([[LABEL, ok("{}")], [RUNS, A_RUN], RUN_VIEW, [WATCH, ok()]]);
   assert.deepEqual(await c.run(), { ok: true });
-  assert.equal(c.keys().some((x) => x.startsWith("gh pr edit") || x.startsWith("gh pr view")), false); // prettier-ignore
+  assert.equal(c.keys().some((x) => x.startsWith("gh pr edit") || x.startsWith(VIEW)), false); // prettier-ignore
 });
 
 test("ci-wait (#256): held, a conflicting pull request → no label, back to Fix with the resolve command", async () => {
@@ -82,7 +85,17 @@ test("ci-wait (#256): the label unreadable → blocked tests-not-started naming 
   const r = await c.run();
   assert.equal(r.blocked, "tests-not-started");
   assert.match(String(r.text), /HTTP 502[\s\S]*`gh pr edit 7 --add-label run-tests`/);
-  assert.deepEqual(c.keys(), [LABEL]);
+  assert.deepEqual(c.keys(), [MERGED, LABEL, MERGED]);
+});
+
+test("ci-wait (#348): the held tests not started, the pull request merged by hand at this commit meanwhile → done with the line", async () => {
+  const merged = ok(JSON.stringify({ state: "MERGED", headRefOid: HEAD }));
+  const c = ciWait([
+    [MERGED, [OPEN_VIEW, merged]],
+    [LABEL, fail("HTTP 502: Bad Gateway")],
+  ]);
+  assert.deepEqual(await c.run(), { ok: true, note: "pull request #7 is already merged at this commit; its checks do not count" }); // prettier-ignore
+  assert.deepEqual(c.keys(), [MERGED, LABEL, MERGED]);
 });
 
 test("ci-wait (#256): no run within 5 minutes after the label → blocked tests-not-started, the checks not watched", async () => {

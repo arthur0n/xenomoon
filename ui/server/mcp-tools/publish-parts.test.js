@@ -199,7 +199,8 @@ test("merge: after a pass at the head it runs issuekit pr merge --when-green; a 
   const ctx = ctxOf({ pr: 7, head: HEAD, reviewed: { head: HEAD, verdict: "pass" } });
   const good = parts([["issuekit pr merge", ok("merged ✓ PR #7")]]);
   assert.deepEqual(await good.p.merge.run(ctx), { ok: true, facts: { merged: { branch: BRANCH, sha: HEAD } } }); // prettier-ignore
-  assert.deepEqual(good.f.calls, [`issuekit pr merge 7 --when-green --expect-head ${HEAD} @/p-159`]); // prettier-ignore
+  // The state read inside the repo's turn first (#348); nothing answers it here, so the merge runs.
+  assert.deepEqual(good.f.calls, [`gh pr view 7 --json state,headRefOid,headRefName,baseRefName,isCrossRepository @/p-159`, `issuekit pr merge 7 --when-green --expect-head ${HEAD} @/p-159`]); // prettier-ignore
   const red = await parts([["issuekit pr merge", fail("not green ✗ PR #7 — NOT merged:\n  ci: FAILURE")]]).p.merge.run(ctx); // prettier-ignore
   assert.deepEqual(red, { blocked: "merge-refused", text: "not green ✗ PR #7 — NOT merged:\n  ci: FAILURE" }); // prettier-ignore
 });
@@ -228,9 +229,11 @@ test("merge (#201): through runChain a conflict is a failure of kind repair (no 
   assert.equal(other.failed?.code, "merge-refused");
 });
 
-test("merge: done only when the pull request is merged", async () => {
-  assert.equal(await parts([["gh pr view 7", ok('{"state":"MERGED"}')]]).p.merge.done(ctxOf({ pr: 7 })), true); // prettier-ignore
-  assert.equal(await parts([["gh pr view 7", ok('{"state":"OPEN"}')]]).p.merge.done(ctxOf({ pr: 7 })), false); // prettier-ignore
+test("merge: done only when the pull request is merged at the chain's head (#348)", async () => {
+  const at = (/** @type {string} */ state, /** @type {string} */ head) => ok(JSON.stringify({ state, headRefOid: head })); // prettier-ignore
+  assert.equal(await parts([["gh pr view 7", at("MERGED", HEAD)]]).p.merge.done(ctxOf({ pr: 7, head: HEAD })), true); // prettier-ignore
+  assert.equal(await parts([["gh pr view 7", at("OPEN", HEAD)]]).p.merge.done(ctxOf({ pr: 7, head: HEAD })), false); // prettier-ignore
+  assert.equal(await parts([["gh pr view 7", at("MERGED", "c".repeat(40))]]).p.merge.done(ctxOf({ pr: 7, head: HEAD })), false); // prettier-ignore
 });
 
 // #163: publish waits for its pushed commit (the tree's head) and reviews and merges only that one.

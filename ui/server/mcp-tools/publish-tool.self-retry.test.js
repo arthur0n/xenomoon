@@ -58,6 +58,7 @@ function rig(o = {}) {
       repo: () => "o/r",
       config: () => null,
     },
+    adoptRun: async () => ({ code: 0, stdout: "", stderr: "" }), // the git of a merged pull request's review with no tree (#348)
     now: () => NOW,
   };
   const t = makePublishTool(() => {}, deps);

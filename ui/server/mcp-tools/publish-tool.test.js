@@ -58,7 +58,8 @@ const readers = (state) => ({
  * @param {{ fail?: Record<string, PartResult>, howFar?: string, head?: string, pr?: "OPEN" | "MERGED",
  *   locate?: typeof import("../cli/issue-tree.js").locateIssueTree, onRun?: (name: string) => void,
  *   ways?: import("../../lib/ways-of-working.js").WaysOfWorking, projectDir?: string,
- *   flow?: import("./publish-tool.js").PublishDeps["flow"], landed?: PartResult }} [o] */
+ *   flow?: import("./publish-tool.js").PublishDeps["flow"], landed?: PartResult, notPassed?: boolean }} [o]
+ * `notPassed` (#348): with no tree, no review passed on the merged commit (else the review's done check says one did). */
 function rig(o = {}) {
   /** @type {string[]} */ const ran = [];
   /** @type {unknown[]} */ const sent = [];
@@ -69,9 +70,12 @@ function rig(o = {}) {
       { name, run: (/** @type {Record<string, unknown>} */ ctx) => (ran.push(name), ctxs.push(ctx), o.onRun?.(name), o.fail?.[name] ?? { ok: true }) }, // prettier-ignore
     ]),
   );
+  /** @type {any} */ (parts.review).done = (/** @type {Record<string, unknown>} */ ctx) => ctx.worktree === ctx.mainDir && !o.notPassed; // prettier-ignore
   // The deploy verdict after a run to the landing point (#201), when the test names one.
   if (o.landed) parts["deploy-landed"] = { name: "deploy-check", run: () => (ran.push("deploy-landed"), /** @type {PartResult} */ (o.landed)) }; // prettier-ignore
+  /** @type {string[]} the git calls of a merged pull request's review with no tree (#348) */ const git = []; // prettier-ignore
   const deps = {
+    adoptRun: async (/** @type {string} */ cmd, /** @type {string[]} */ args) => (git.push(`${cmd} ${args.join(" ")}`), { code: 0, stdout: "", stderr: "" }), // prettier-ignore
     projectDir: o.projectDir ?? scratch,
     ...(o.flow ? { flow: o.flow } : {}),
     locate: o.locate ?? (() => ({ worktree: "/w/159", branch: "fix/159", head: o.head ?? HEAD, main: "/w/main" })), // prettier-ignore
@@ -87,7 +91,7 @@ function rig(o = {}) {
     const r = await t.handler({ retry: undefined, ...input }, {});
     return /** @type {{ content: { text: string }[] }} */ (r).content[0]?.text ?? "";
   };
-  return { ran, sent, ctxs, call };
+  return { ran, sent, ctxs, call, git };
 }
 
 const BLOCK = { blocked: "merge-refused", text: "merge refused: base branch policy" };
@@ -337,6 +341,26 @@ test("tree gone, the deploy failed: BACK TO FIX; deploy green and cleanup clean:
   const ok = rig({ locate: () => GONE, ways: LIVE, howFar: "live" });
   assert.match(await ok.call({ issue: 159 }), /^PUBLISHED: #159 is now at Waiting for the proof\.\n- deploy-check: done\n- cleanup: done\nStart the proof now: #159 /); // prettier-ignore
   assert.equal(fileFlow().at, "waiting-proof");
+});
+
+test("#348: tree gone, no passed review on the merged commit: the review runs first; its findings answer FINDINGS, then go to Fix; no cleanup", async () => {
+  const f1 = { id: "F1", severity: /** @type {const} */ ("P1"), title: "token leak", text: "## [P1] token leak\n- what: it leaks.\n" }; // prettier-ignore
+  const review = { head: HEAD, counts: { p0: 0, p1: 1, p2: 0, p3: 0 }, text: f1.text, findings: [f1] }; // prettier-ignore
+  const fix = {
+    review: { repair: /** @type {const} */ (true), text: "P1: leak", facts: { review } },
+  };
+  const first = rig({ locate: () => GONE, notPassed: true, fail: fix });
+  assert.match(await first.call({ issue: 159 }), /^FINDINGS: the review of commit aaaaaaaaaaaa found P0 0 · P1 1\./); // prettier-ignore
+  assert.deepEqual(first.ran, ["review"]);
+  assert.ok(first.git.includes("git fetch -q origin refs/pull/7/head main"), first.git.join("\n"));
+  assert.equal(fileFlow().at, "publish");
+  // The next call: the review part answers with the kept review (its "fix" receipt), as reviewPart does.
+  const kept = fileFlow().review;
+  assert.equal(kept?.asked, true);
+  const second = rig({ locate: () => GONE, notPassed: true, fail: { review: { repair: true, text: "P1: leak", facts: { review: kept } } } }); // prettier-ignore
+  assert.match(await second.call({ issue: 159 }), /^BACK TO FIX: review — /);
+  assert.deepEqual(second.ran, ["review"]);
+  assert.equal(fileFlow().at, "fix");
 });
 
 test("tree gone and the pull request still open: refused, nothing runs or is written", async () => {

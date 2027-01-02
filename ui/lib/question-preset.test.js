@@ -100,3 +100,14 @@ test("answeredPreset (#151): a new kind is found, and never answers for another 
   assert.equal(answeredPreset(tasks, { ...WANT, preset: "worktree" }), null);
   assert.equal(answeredPreset(tasks, WANT), null);
 });
+
+test("clampOptions: an upside and a downside are kept, trimmed and never cut; an empty one is left out (#350)", () => {
+  const long = "x".repeat(200);
+  assert.deepEqual(
+    clampOptions([
+      { label: "a", meaning: "m", upside: " more ", downside: long },
+      { label: "b", upside: "  ", downside: 3 },
+    ]),
+    [{ label: "a", meaning: "m", upside: "more", downside: long }, { label: "b" }],
+  );
+});

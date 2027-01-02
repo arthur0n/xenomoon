@@ -22,9 +22,10 @@ import { issueArg, issueLabel, parseIssueRef, sameIssue } from "../../../lib/iss
 
 export const YES = "Yes, remove them";
 export const NO = "No, keep them";
+/** @type {import("../../../lib/question-preset.js").WrittenOption[]} */
 const OPTIONS = [
-  { label: YES, meaning: "Every issue listed leaves the board now, with what it lists. Its GitHub issue stays open." }, // prettier-ignore
-  { label: NO, meaning: "Nothing is removed. Every issue stays at its step." },
+  { label: YES, meaning: "Every issue listed leaves the board now, with what it lists. Its GitHub issue stays open.", upside: "The board shows only the work you still want.", downside: "Their approved Designs are gone: an issue you start again goes through those steps again." }, // prettier-ignore
+  { label: NO, meaning: "Nothing is removed. Every issue stays at its step.", upside: "No approval is lost, and each issue can go on from its step.", downside: "The board stays as full as it is, with work you wanted to take off." }, // prettier-ignore
 ];
 const WHY = "The owner asked to remove these issues from the board. Yes deletes what each line lists; the GitHub issues stay open."; // prettier-ignore
 const REPLACED = "Closed: a newer removal order replaced this card. Nothing was removed.";

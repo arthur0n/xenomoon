@@ -57,6 +57,30 @@ test("a wait card and a preset card both write each option's meaning beside its 
   }
 });
 
+test("each option shows its upside and its downside; an old card and Other show none (#350)", () => {
+  const options = OPTIONS.map((o, i) => ({ ...o, upside: `gain ${i}`, downside: `cost ${i}` }));
+  const { container } = mount(
+    <>
+      <div id="both">
+        <BoardAskCard task={{ ...task(true), options }} send={() => undefined} />
+      </div>
+      <div id="old">
+        <BoardAskCard task={task(true)} send={() => undefined} />
+      </div>
+    </>,
+  );
+  const lines = [...container.querySelectorAll("#both .wait-option")].map((r) =>
+    [...(r.querySelector(".option-trade-off")?.children ?? [])].map((l) => l.textContent),
+  );
+  assert.deepEqual(lines, [
+    ["Upside: gain 0", "Downside: cost 0"],
+    ["Upside: gain 1", "Downside: cost 1"],
+  ]);
+  assert.equal(container.querySelectorAll("#both .option-trade-off").length, 2, "none on Other");
+  assert.equal(container.querySelectorAll("#old .wait-option").length, 2);
+  assert.equal(container.querySelectorAll("#old .option-trade-off").length, 0);
+});
+
 test("the chat card draws why now, the findings, the note, and the fixed line on typed words (#230)", () => {
   const parts = { why: "Slice 2 failed its checks twice in Build.", findings: "## [P1] login bypass", note: "Card t1 replaced a lost card." }; // prettier-ignore
   const { preset: _preset, ...free } = task(false); // a free ask: no preset, no wait

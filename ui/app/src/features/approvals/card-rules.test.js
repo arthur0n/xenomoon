@@ -394,6 +394,12 @@ void test("board card: options keep their meaning; a plain string has none", () 
   ]);
 });
 
+void test("board card: an option keeps its upside and downside; an old one has neither (#350)", () => {
+  const both = { label: "A", meaning: "means A", upside: "fast", downside: "costly" };
+  const t = q({ options: [both, { label: "B", meaning: "means B" }] });
+  assert.deepEqual(boardAskOptions(t), [both, { label: "B", meaning: "means B" }]);
+});
+
 void test("wait card: one page rule (a question marked wait); no preset, a free question or a todo is none", () => {
   assert.equal(isWaitCard(q({ wait: true, issue: 84 })), true);
   assert.equal(isWaitCard(q({ issue: 84 })), false);

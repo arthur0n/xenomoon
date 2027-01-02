@@ -20,7 +20,7 @@ import { readWaysOfWorking } from "../../../lib/ways-of-working.js";
 import { cardIssue } from "../../../lib/question-preset.js";
 import { issueLabel, parseIssueRef } from "../../../lib/issue-ref.js";
 import { loadWorkspace } from "../../../lib/workspace.js";
-import { STOP_LABELS, stopAllows, stopRoute } from "../../../lib/stop-points.js";
+import { STOP_LABELS, STOP_TRADE_OFFS, stopAllows, stopRoute } from "../../../lib/stop-points.js";
 
 /** @typedef {import("../../../lib/types.js").Task} Task */
 /** @typedef {import("./flow-machine.js").WaitFlow} WaitFlow */
@@ -43,9 +43,10 @@ const askOf = (state) => (state.at === W && STEPS.has(state.from ?? "") ? state.
 const labelOf = (stop) => STOP_LABELS[/** @type {StopId} */ (stop)] ?? stop;
 
 /** The options of an adopt card, or undefined when `state` is no such wait: one "Adopt, How far:
- * <stop>" per stop of the ask, each naming where the move lands under `rules` (landingOf), and "No".
+ * <stop>" per stop of the ask, each naming where the move lands under `rules` (landingOf) and what
+ * adopting and that stop give and cost (#350), and "No".
  * @param {WaitFlow} state @param {ProjectRules} [rules]
- * @returns {{ to: string, label: string, meaning: string }[] | undefined} */
+ * @returns {import("./tasks-store.wait.js").WaitOption[] | undefined} */
 export function adoptOptions(state, rules = {}) {
   const ask = askOf(state);
   if (!ask) return undefined;
@@ -57,9 +58,16 @@ export function adoptOptions(state, rules = {}) {
     const picked = { ...state, adoptAsk: { ...ask, said: stop } };
     const lands = landingOf(picked, "publish", { ...rules, stop });
     const meaning = `How far becomes "${labelOf(stop)}" in the issue and on the board; the issue goes to ${DISPLAY_NAMES[lands] ?? lands} with ${prs}`; // prettier-ignore
-    return { to: `${ADOPT}${stop}`, label: `Adopt, How far: ${labelOf(stop)}`, meaning };
+    const { upside, downside } = STOP_TRADE_OFFS[/** @type {StopId} */ (stop)];
+    return {
+      to: `${ADOPT}${stop}`,
+      label: `Adopt, How far: ${labelOf(stop)}`,
+      meaning,
+      upside: `Nothing is built twice. ${upside}`,
+      downside: `The steps before Publish are skipped. ${downside}`,
+    };
   });
-  const no = { to: state.from ?? "", label: "No", meaning: `nothing is adopted; the issue goes back to ${step}` }; // prettier-ignore
+  const no = { to: state.from ?? "", label: "No", meaning: `nothing is adopted; the issue goes back to ${step}`, upside: "The issue keeps its own steps, with every check they make.", downside: "The same work can be built a second time beside the open pull requests." }; // prettier-ignore
   return [...adopt, no];
 }
 

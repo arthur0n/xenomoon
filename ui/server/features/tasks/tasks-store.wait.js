@@ -14,7 +14,7 @@ import {
 import { dropsOf } from "./flow-machine.drops.js";
 import { findOpenFlow, flowIssueOf, isOpenFlow, issueKeyOf, landingOf, makeTask } from "./flow-task.js"; // prettier-ignore
 import { closedByOther, isOther, otherWords } from "./tasks-store.other.js";
-import { cardIssue } from "../../../lib/question-preset.js";
+import { cardIssue, cardOption } from "../../../lib/question-preset.js";
 import { ACCEPT_REVIEW, DECLINE_REVIEW, cardShows, inRepo, mainOptions, mainTitle, pickLabel, reviewedOf } from "./tasks-store.wait.main.js"; // prettier-ignore
 import { packageCard, packageOptions, packagePick } from "./tasks-store.wait.package.js";
 import { recordsCard, recordsOptions, recordsPick } from "./tasks-store.wait.records.js";
@@ -22,7 +22,7 @@ import { PARTS_WHY, partsCard, partsOptions, partsPick } from "./tasks-store.wai
 import { adoptCard, adoptOptions, adoptPick } from "./tasks-store.wait.adopt.js";
 import { acceptCard, acceptOptions, acceptPick } from "./tasks-store.wait.accept.js";
 import { isP0Card, nextP0, p0Answer, p0Card, p0Options, p0Shown, p0Told } from "./tasks-store.wait.p0.js"; // prettier-ignore
-import { LOST_CARD_WHY, WAIT_WHY } from "./tasks-store.wait.why.js";
+import { LOST_CARD_WHY, WAIT_WHY, moveTradeOff } from "./tasks-store.wait.why.js";
 import { contextRefusal } from "../../../lib/card-context.js";
 import { issueLabel } from "../../../lib/issue-ref.js";
 import { MOVE_LABEL } from "../../../lib/wait-labels.js";
@@ -39,8 +39,9 @@ import { DB_ASK_RULE, isDbAsk } from "../../../lib/db-ask.js";
  * kept review is no longer the card's: nothing may be accepted (the mismatch path). On the card
  * of a develop → main review (#189): `mainPr`, that pull request, and `decline` for "Do not merge".
  * @typedef {{ issue: string, card: string, head: string, counts: import("../../../lib/merge-decision.js").ReviewCounts, why?: string, mainPr?: number, repo?: string, decline?: true }} AcceptPick */
-/** One option of a wait card: the move `to`, its label and what it does (#153).
- * @typedef {{ to: string, label: string, meaning: string }} WaitOption */
+/** One option of a wait card: the move `to`, its label and what it does (#153), what the owner gains
+ * and what he loses by it (#350).
+ * @typedef {{ to: string } & import("../../../lib/question-preset.js").WrittenOption} WaitOption */
 
 export { ACCEPT_REVIEW, DECLINE_REVIEW };
 /** The `to` of "One more fix round" on the wait card of a Publish review (#164): the store grants
@@ -84,8 +85,8 @@ export function waitOptions(state, rules = {}) {
   if (!review) return moves;
   const short = review.head.slice(0, 12);
   return [
-    { to: ACCEPT_REVIEW, label: "Merge as it is", meaning: `accepts these findings on commit ${short} and merges` }, // prettier-ignore
-    { to: FIX_ROUND, label: "One more fix round", meaning: "back to Fix for one round" },
+    { to: ACCEPT_REVIEW, label: "Merge as it is", meaning: `accepts these findings on commit ${short} and merges`, upside: "The change is merged now, with no more fix rounds to wait for.", downside: "The problems the review found go in with it and must be fixed later." }, // prettier-ignore
+    { to: FIX_ROUND, label: "One more fix round", meaning: "back to Fix for one round", upside: "The problems the review found can be fixed before the change is merged.", downside: "It takes one more round of work and a new review, which can find problems again." }, // prettier-ignore
     ...moves,
   ];
 }
@@ -101,7 +102,7 @@ function moveOption(state, to, rules) {
   const kept = drop ? `cancels ${drop.text}` : "keeps every approval";
   const held =
     lands === to ? "" : `; the project's rules stop it there, not at ${DISPLAY_NAMES[to] ?? to}`;
-  return { to, label, meaning: `${kept}${held}` };
+  return { to, label, meaning: `${kept}${held}`, ...moveTradeOff(to, { back: to === state.from, drops: !!drop }) }; // prettier-ignore
 }
 
 /** The list a wait card's pick moves from and the flow move it makes (tasks-store.js pickMove, the
@@ -224,7 +225,7 @@ export function withWaitCard(list, issue, now, agent, why, rules = {}, askedBy) 
   const asked = shown.why ?? state.waitWhy ?? why;
   const spec = {
     title: shown.title,
-    options: waitOptions(state, rules).map(({ label, meaning }) => ({ label, meaning })),
+    options: waitOptions(state, rules).map(cardOption),
     owner: "user",
     status: "pending",
     agent,

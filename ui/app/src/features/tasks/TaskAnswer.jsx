@@ -5,6 +5,7 @@
 // makeAnswerLatch). Under the box, the fixed line on what typed words do (#230, cardParts). `typed` tells a click on an option (false) from words typed in the box (true).
 // The Other choice (#288) sends the box's words like Send: words typed are Other.
 import { Fragment, useState } from "react";
+import OptionTradeOff from "../../components/OptionTradeOff.jsx";
 import { OTHER_LABEL, OTHER_MEANING } from "../approvals/card-rules.js";
 
 /**
@@ -46,6 +47,7 @@ export default function TaskAnswer({ question, onAnswer, disabled = false }) {
             <div key={i} className="task-answer-option">
               {button}
               <div className="task-note">{o.meaning}</div>
+              <OptionTradeOff upside={o.upside} downside={o.downside} />
             </div>
           ) : (
             <Fragment key={i}>{button}</Fragment>

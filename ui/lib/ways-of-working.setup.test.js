@@ -113,11 +113,8 @@ test("setupQuestion (#151 fix): kept words that are a safe branch name add the d
   const ids = (/** @type {string | undefined} */ w) =>
     setupQuestion("develop", {}, NAMES, w).options.map((o) => o.id);
   const q = setupQuestion("develop", {}, NAMES, " staging ");
-  assert.deepEqual(q.options.at(-1), {
-    id: "develop:staging",
-    label: "Main plus a develop branch named `staging`",
-    meaning: q.options.at(-1)?.meaning,
-  });
+  const { id, label } = q.options.at(-1) ?? {};
+  assert.deepEqual([id, label], ["develop:staging", "Main plus a develop branch named `staging`"]);
   assert.match(q.options.at(-1)?.meaning ?? "", /`staging` first/);
   assert.deepEqual(ids(undefined), ["main-only", "develop"]);
   assert.deepEqual(ids("none, just main"), ["main-only", "develop"]);

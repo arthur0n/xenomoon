@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { act } from "react";
 import { afterEach, test } from "node:test";
 import { PartGuard } from "../../components/PartGuard.jsx";
-import WeeklyCard from "./WeeklyCard.jsx";
+import WeeklyCard, { TICK_TRADE_OFF } from "./WeeklyCard.jsx";
 
 afterEach(cleanup);
 
@@ -110,6 +110,25 @@ test("a card with no private repo for findings shows why, has no tick box and on
     buttons[0]?.click();
   });
   assert.deepEqual(sent, ["Close, file nothing"]);
+});
+
+test("one fixed upside and downside above the list while there is a box to tick, else none (#350)", () => {
+  /** @param {Partial<Parameters<typeof WeeklyCard>[0]>} props */
+  const shown = (props) => {
+    const { container } = mount(<WeeklyCard weekly={WEEKLY} onAnswer={() => {}} {...props} />);
+    return [...container.querySelectorAll(".option-trade-off")];
+  };
+  const [pair, ...more] = shown({});
+  assert.equal(more.length, 0, "one pair for two findings");
+  assert.deepEqual(
+    [...(pair?.children ?? [])].map((d) => d.textContent),
+    [`Upside: ${TICK_TRADE_OFF.upside}`, `Downside: ${TICK_TRADE_OFF.downside}`],
+  );
+  assert.ok(pair?.nextElementSibling?.classList.contains("weekly-findings"), "above the list");
+  assert.equal(shown({ weekly: { ...WEEKLY, noFindingsRepo: true } }).length, 0, "close only");
+  assert.equal(shown({ answer: "Close, file nothing" }).length, 0, "answered");
+  const filed = { "hole 1": 42, "hole 3": 43 };
+  assert.equal(shown({ weekly: { ...WEEKLY, filed } }).length, 0, "every finding has its issue");
 });
 
 test("a crash of the weekly card shows in its PartGuard only", () => {

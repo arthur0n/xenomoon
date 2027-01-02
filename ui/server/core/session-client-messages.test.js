@@ -361,7 +361,9 @@ test("task_update answer from the browser on the wait card records the owner's a
     const card = store.openWaitCard(store.readTasks(), 84);
     assert.ok(card);
     const label = "Go on at Screening";
-    assert.deepEqual(card.options?.[0], { label, meaning: "keeps every approval" });
+    const first = card.options?.[0];
+    assert.ok(typeof first === "object");
+    assert.deepEqual([first.label, first.meaning], [label, "keeps every approval"]);
     const msg = { type: "task_update", op: "update", id: card.id, answer: label };
     handleClientMessage(raw(msg), deps);
     assert.equal(store.openWaitCard(store.readTasks(), 84), undefined);

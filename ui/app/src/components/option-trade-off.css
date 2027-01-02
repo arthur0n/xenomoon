@@ -1,0 +1,7 @@
+/* The upside and the downside of a pick, under what it does (components/OptionTradeOff.jsx). */
+.option-trade-off {
+  margin: 2px 0 4px;
+  color: var(--text-3);
+  font-size: 11px;
+  line-height: 1.4;
+}

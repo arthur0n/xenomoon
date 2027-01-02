@@ -59,13 +59,13 @@ test("the parts card shows N parts, the commit and both options with their up an
   assert.ok(c);
   assert.equal(c.title, "#84: review all 61 parts?");
   assert.match(c.findings ?? "", new RegExp(`Parts to review: 61 .*\\nCommit: ${C1}`));
-  const opts = (c.options ?? []).map((o) => (typeof o === "string" ? { label: o, meaning: "" } : o)); // prettier-ignore
+  const opts = (c.options ?? []).map((o) => (typeof o === "string" ? { label: o, upside: "", downside: "" } : o)); // prettier-ignore
   assert.deepEqual(
     opts.map((o) => o.label),
     ["Review all 61 parts", "Do not review now"],
   );
-  assert.match(opts[0]?.meaning ?? "", /up: the push can go on\. down: hours, and plan use/);
-  assert.match(opts[1]?.meaning ?? "", /up: nothing used\. down: nothing is pushed/);
+  assert.match(`${opts[0]?.upside} ${opts[0]?.downside}`, /the push can go on.* hours .* plan/);
+  assert.match(`${opts[1]?.upside} ${opts[1]?.downside}`, /no plan use.* Nothing is pushed/);
 });
 
 test("Review all: back to Publish with the yes for that commit; a later step drops it", () => {

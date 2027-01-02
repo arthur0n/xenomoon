@@ -4,6 +4,7 @@
 import { PASS_TOOL, passIssue } from "../../../../lib/permission-buttons.js";
 import { boardAskSettled, isWaitCard } from "../../../../lib/board-card.js";
 import { issueLabel } from "../../../../lib/issue-ref.js";
+import { tradeOffOf } from "../../../../lib/question-preset.js";
 import { VERB_KIND, stripEnvPrefix } from "../../core/format.js";
 import { shortenPath } from "../../core/paths.js";
 
@@ -196,13 +197,16 @@ export function formReply(fields, draft, own) {
 // A board card's place in the chat is the "board" entry the server stamps (#176).
 export { boardAskSettled, isWaitCard };
 
-/** A task's options as `{ label, meaning }` (a plain string has no meaning).
- * @param {Task} t @returns {{ label: string, meaning: string }[]} */
+/** One option as a card draws it; `upside` and `downside` (#350) are absent on an old card.
+ * @typedef {{ label: string, meaning: string, upside?: string, downside?: string }} ShownOption */
+
+/** A task's options as they are drawn (a plain string has no meaning).
+ * @param {Task} t @returns {ShownOption[]} */
 export const boardAskOptions = (t) =>
   (t.options ?? []).map((o) =>
     typeof o === "string"
       ? { label: o, meaning: "" }
-      : { label: o.label, meaning: o.meaning ?? "" },
+      : { label: o.label, meaning: o.meaning ?? "", ...tradeOffOf(o) },
   );
 
 /** The Other choice of every board question (#288): its label and what it does. */
@@ -235,7 +239,7 @@ const noteOf = (t) => t.removal?.outcome ?? (t.note?.length ? t.note : null);
  * the findings (a spend card: its commands as a list), the note, each option with what it does,
  * and the fixed line on the typed answer.
  * @param {Task} t
- * @returns {{ title: string, why: string | null, findings: string | null, note: string | null, options: { label: string, meaning: string }[], typedLine: string }} */
+ * @returns {{ title: string, why: string | null, findings: string | null, note: string | null, options: ShownOption[], typedLine: string }} */
 export const cardParts = (t) => ({
   title: t.title,
   why: t.why?.trim() ? t.why : null,

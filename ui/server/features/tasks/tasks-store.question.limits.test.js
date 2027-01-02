@@ -46,3 +46,15 @@ test("a why over the limit is refused naming it, on a new question and on the du
   assert.equal(fileQuestion(list, spec({ why: `  ${fits}  ` })), undefined);
   assert.equal(list[0]?.why, fits);
 });
+
+test("an option keeps its upside and downside, trimmed, on a new question and on a refresh (#350)", () => {
+  /** @type {Task[]} */
+  const list = [];
+  const first = { ...GOLD, upside: "It is ready now.", downside: "It is hard to read." };
+  assert.equal(fileQuestion(list, spec({ options: [{ ...first, upside: ` ${first.upside} ` }] })), undefined); // prettier-ignore
+  assert.deepEqual(list[0]?.options, [first]);
+  const next = { ...first, downside: "It costs a new palette." };
+  assert.equal(fileQuestion(list, spec({ options: [next] })), undefined);
+  assert.equal(list.length, 1);
+  assert.deepEqual(list[0]?.options, [next]);
+});

@@ -68,6 +68,9 @@ function answer(label = GO_ON) {
   assert.equal(ownerSays(c.id, label).error, undefined);
 }
 
+/** The label and the meaning of each option of a card. @param {Task | undefined} c */
+const meanings = (c) => (c?.options ?? []).map((o) => (typeof o === "string" ? [o] : [o.label, o.meaning])); // prettier-ignore
+
 test("store: entering Waiting for the owner opens a question card for the issue in the same write", () => {
   seed({});
   const r = flow(W);
@@ -80,9 +83,9 @@ test("store: entering Waiting for the owner opens a question card for the issue 
   assert.equal(c.issue, 84);
   assert.equal(c.wait, true);
   assert.equal(c.title, "#84 stopped at Build. Choose where it goes next.");
-  assert.deepEqual(c.options, [
-    { label: GO_ON, meaning: "keeps every approval" },
-    { label: BACK, meaning: "cancels the approved Design, its Codex attack and its slices" },
+  assert.deepEqual(meanings(c), [
+    [GO_ON, "keeps every approval"],
+    [BACK, "cancels the approved Design, its Codex attack and its slices"],
   ]);
   assert.deepEqual(state().wait, { card: c.id });
   assert.match(r.info ?? "", new RegExp(`Card ${c.id} is open for the owner`));
@@ -187,7 +190,7 @@ test("store: build → waiting for the owner → design works once; the second c
   flow("plan");
   flow("build");
   flow(W);
-  assert.deepEqual(card()?.options, [{ label: GO_ON, meaning: "keeps every approval" }]);
+  assert.deepEqual(meanings(card()), [[GO_ON, "keeps every approval"]]);
 });
 
 test("store: a wait with no card (an older board) opens one on the refused move and names it", () => {

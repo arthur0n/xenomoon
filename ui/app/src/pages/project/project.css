@@ -12,6 +12,7 @@
 @import "../../features/approvals/BoardAskCard.css";
 @import "../../features/approvals/PassCard.css";
 @import "../../components/buttons.css";
+@import "../../components/option-trade-off.css";
 @import "../../components/part-guard.css";
 @import "../../components/load-error.css";
 @import "../../features/approvals/card-states-forms.css";

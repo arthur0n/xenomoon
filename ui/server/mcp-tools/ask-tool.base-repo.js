@@ -17,7 +17,7 @@ import {
 import { BASE_REPO_PRESET } from "../../lib/question-preset.js";
 
 /** @typedef {{ content: { type: "text", text: string }[], isError: true }} ErrorResult */
-/** @typedef {{ text: string, why: string, options: { label: string, meaning: string }[], preset: { preset: "base-repo", repo: string } }} BaseRepoBuilt */
+/** @typedef {{ text: string, why: string, options: import("../../lib/question-preset.js").WrittenOption[], preset: { preset: "base-repo", repo: string } }} BaseRepoBuilt */
 
 /** @param {string} text @returns {ErrorResult} */
 const fail = (text) => ({ content: [{ type: "text", text }], isError: true });
@@ -68,10 +68,14 @@ export function baseRepoQuestion(input) {
   const options = baseRepoCandidates(code).map((a) => ({
     label: a,
     meaning: `${code.repo} takes its updates from this repo; its issue numbers are never read as ours.`,
+    upside: "Fixes and new parts made in that repo can be taken over with little work.",
+    downside: "Its updates can clash with your own changes and must be checked each time.",
   }));
   options.push({
     label: NO_BASE_REPO,
     meaning: `${code.repo} takes no updates from a base repo; an update is refused.`,
+    upside: "Only your own changes reach this repo.",
+    downside: "If it was made from another repo, the fixes made there must be added by hand.",
   });
   return {
     text: `Which repo does ${code.repo} get its updates from?`,

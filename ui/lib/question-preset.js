@@ -58,11 +58,31 @@ export const MAX_LABEL = 120;
 // about 100 characters today; 300 leaves room for long branch names, and stays under the
 // 500 of a task note so a board row never grows past its note.
 export const MAX_MEANING = 300;
+/** The longest upside or downside of an option (#350): one short line each on the card. */
+export const MAX_TRADE_OFF = 140;
+
+/** What the owner gains and loses by a pick (#350). @typedef {{ upside: string, downside: string }} TradeOff */
+/** An option the code writes: every part is required, so the type check names a builder or a copy
+ * that forgets one. @typedef {{ label: string, meaning: string } & TradeOff} WrittenOption */
+
+/** The parts of a written option a card stores, without its id or its move.
+ * @param {WrittenOption} o @returns {WrittenOption} */
+export const cardOption = ({ label, meaning, upside, downside }) => ({ label, meaning, upside, downside }); // prettier-ignore
+
+/** The upside and the downside of a stored or sent option, trimmed; an empty one is left out.
+ * @param {{ upside?: unknown, downside?: unknown }} o @returns {Partial<TradeOff>} */
+export function tradeOffOf(o) {
+  const text = (/** @type {unknown} */ v) => (typeof v === "string" ? v.trim() : "");
+  const upside = text(o.upside);
+  const downside = text(o.downside);
+  return { ...(upside ? { upside } : {}), ...(downside ? { downside } : {}) };
+}
 
 const REPO = /^[\w.-]+\/[\w.-]+$/;
 
 /** Clamp a question's options: at most 8, labels ≤ 120, meanings ≤ 300. A string stays a string;
- * an object keeps `{ label, meaning? }` and is dropped when its label is not a non-empty string.
+ * an object keeps `{ label, meaning?, upside?, downside? }` (the last two never cut, tradeOffOf) and
+ * is dropped when its label is not a non-empty string.
  * @param {unknown} options @returns {TaskOption[] | undefined} undefined when none remain */
 export function clampOptions(options) {
   if (!Array.isArray(options)) return undefined;
@@ -73,12 +93,12 @@ export function clampOptions(options) {
       out.push(String(o).slice(0, MAX_LABEL));
       continue;
     }
-    /** @type {{ label?: unknown, meaning?: unknown }} */
+    /** @type {{ label?: unknown, meaning?: unknown, upside?: unknown, downside?: unknown }} */
     const obj = o;
     const l = typeof obj.label === "string" ? obj.label.slice(0, MAX_LABEL) : "";
     if (!l) continue;
     const m = typeof obj.meaning === "string" ? obj.meaning.slice(0, MAX_MEANING) : "";
-    out.push(m ? { label: l, meaning: m } : { label: l });
+    out.push({ label: l, ...(m ? { meaning: m } : {}), ...tradeOffOf(obj) });
   }
   return out.length ? out.slice(0, MAX_OPTIONS) : undefined;
 }

@@ -127,8 +127,9 @@
  * was changed at once (#334).
  * `files`: the files the owner's order in the chat opened and changed at once (#334).
  * @typedef {{ change: string, repo?: string, state: "to do" | "already changed", files?: string[] }} NextIssueChange */
-/** A question option: a plain label, or a label with what it means in this project.
- * @typedef {string | { label: string, meaning?: string }} TaskOption */
+/** A question option: a plain label, or a label with what it means in this project and what the
+ * owner gains (`upside`) and loses (`downside`) by it (#350); a card from before has neither.
+ * @typedef {string | { label: string, meaning?: string, upside?: string, downside?: string }} TaskOption */
 /**
  * The flow of one issue (plugin/docs/flow/README.md), kept by
  * ui/server/features/tasks/flow-machine.js. Counters never decrease.

@@ -63,6 +63,15 @@ test("the panel row of a wait card draws why now, findings, note, meanings and t
   assert.equal(text(".task-typed"), OTHER_LINE);
 });
 
+test("the panel row shows each option's upside and downside; an old card shows none (#350)", () => {
+  const options = OPTIONS.map((o, i) => ({ ...o, upside: `gain ${i}`, downside: `cost ${i}` }));
+  const shown = (/** @type {Task} */ t) =>
+    [...mount(row(t)).container.querySelectorAll(".option-trade-off > div")].map((d) => d.textContent); // prettier-ignore
+  const want = OPTIONS.flatMap((_, i) => [`Upside: gain ${i}`, `Downside: cost ${i}`]);
+  assert.deepEqual(shown({ ...WAIT, options }), want);
+  assert.deepEqual(shown(WAIT), []);
+});
+
 test("the panel row of a free question says its typed words are the answer; no why, no findings", () => {
   const { wait: _w, issue: _i, why: _y, findings: _f, ...free } = WAIT;
   const { container } = mount(row(free));

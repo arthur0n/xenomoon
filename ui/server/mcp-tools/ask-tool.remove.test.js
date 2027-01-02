@@ -59,10 +59,13 @@ test("one single issue at Build, beside an open chat card: the card is filed", a
   );
   assert.equal(card?.title, "Remove #84 from the board?");
   assert.equal(card?.askedBy, "s1");
-  assert.deepEqual(card?.options, [
-    { label: "Yes, remove them", meaning: "Every issue listed leaves the board now, with what it lists. Its GitHub issue stays open." }, // prettier-ignore
-    { label: "No, keep them", meaning: "Nothing is removed. Every issue stays at its step." },
-  ]);
+  assert.deepEqual(
+    card?.options?.map((o) => (typeof o === "string" ? [o] : [o.label, o.meaning])),
+    [
+      ["Yes, remove them", "Every issue listed leaves the board now, with what it lists. Its GitHub issue stays open."], // prettier-ignore
+      ["No, keep them", "Nothing is removed. Every issue stays at its step."],
+    ],
+  );
   assert.equal(sent.length, 1);
 });
 

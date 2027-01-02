@@ -7,6 +7,7 @@ import {
   isSetupPreset,
   presetFields,
   samePreset,
+  tradeOffOf,
 } from "../../../lib/question-preset.js";
 import { contextRefusal } from "../../../lib/card-context.js";
 import { removalGuard } from "./tasks-store.remove.js";
@@ -53,14 +54,14 @@ export function openQuestionIn(list, title) {
   );
 }
 
-/** The options with label and meaning trimmed, as they are stored; a string option stays a string.
+/** The options with label, meaning, upside and downside trimmed, as they are stored; a string option stays a string.
  * @param {TaskOption[] | undefined} options @returns {TaskOption[] | undefined} */
 const trimmedOptions = (options) =>
   options?.map((o) => {
     if (typeof o === "string") return o.trim();
     if (o === null || typeof o !== "object" || typeof o.label !== "string") return o; // clampOptions drops it
     const meaning = typeof o.meaning === "string" ? o.meaning.trim() : undefined;
-    return { label: o.label.trim(), ...(meaning ? { meaning } : {}) };
+    return { label: o.label.trim(), ...(meaning ? { meaning } : {}), ...tradeOffOf(o) };
   });
 
 /** One question as addQuestion files it: `why` is why the owner is asked now (#230), `note` the

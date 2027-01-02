@@ -23,12 +23,12 @@ const W = "waiting-owner";
 const isAcceptWait = (state) => state.at === W && state.from === "fix" && state.acceptKnown === true; // prettier-ignore
 
 /** The two options of a known-problems card, or undefined when `state` is no such wait.
- * @param {WaitFlow} state @returns {{ to: string, label: string, meaning: string }[] | undefined} */
+ * @param {WaitFlow} state @returns {import("./tasks-store.wait.js").WaitOption[] | undefined} */
 export function acceptOptions(state) {
   if (!isAcceptWait(state)) return undefined;
   return [
-    { to: "fix", label: "Go on at Fix", meaning: "the agent fixes these problems, also at fix round three; no new round is counted" }, // prettier-ignore
-    { to: ACCEPT_KNOWN, label: ACCEPT_LABEL, meaning: "these problems are not fixed; the work goes on to Commit as it is" }, // prettier-ignore
+    { to: "fix", label: "Go on at Fix", meaning: "the agent fixes these problems, also at fix round three; no new round is counted", upside: "The known problems are fixed before the work goes on.", downside: "It takes more time, and a fix can bring new problems." }, // prettier-ignore
+    { to: ACCEPT_KNOWN, label: ACCEPT_LABEL, meaning: "these problems are not fixed; the work goes on to Commit as it is", upside: "The work goes on now, with no more time spent on fixing.", downside: "The known problems stay in the code until somebody fixes them later." }, // prettier-ignore
   ];
 }
 

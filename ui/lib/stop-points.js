@@ -9,7 +9,8 @@
 /** "live" ("go live", #201): only on a route whose project deploys through CI (goLive "ci"). */
 /** "pr-main" opens the develop → main pull request; only pr-into-develop has its point. */
 /** @typedef {"commit" | "push" | "pr" | "merge" | "merge-main" | "pr-main"} StopMove */
-/** @typedef {{ id: StopId, label: string, meaning: string }} StopPoint */
+/** @typedef {import("./question-preset.js").TradeOff} TradeOff */
+/** @typedef {{ id: StopId } & import("./question-preset.js").WrittenOption} StopPoint */
 
 /** Every stop id, in order: the list for a project whose way of working is not recorded. */
 export const STOP_IDS = Object.freeze(
@@ -40,6 +41,46 @@ export const STOP_LABELS = Object.freeze(
     "pr-main": "pull request to main opened",
     "merged-main": "merged to main",
     live: "go live",
+  }),
+);
+
+/** What the owner gains and loses by each stop (#350), on every card that offers it (How far, the
+ * default stop, adopt): general, the same for every way of working, also when none is recorded.
+ * At most about 100 characters: the adopt card puts a sentence before it. */
+export const STOP_TRADE_OFFS = Object.freeze(
+  /** @type {Record<StopId, TradeOff>} */ ({
+    "no-commit": {
+      upside: "You can look at the change before any of it is kept.",
+      downside: "The change is not saved yet: later work in the same folder can overwrite it.",
+    },
+    commit: {
+      upside: "The change is saved and can still be undone before anybody else sees it.",
+      downside: "It is only on this computer: nobody else has it, and it can be lost with it.",
+    },
+    push: {
+      upside: "The change is saved online without waiting for you.",
+      downside: "It leaves this computer without your last look.",
+    },
+    pr: {
+      upside: "You can read the whole change before it is merged.",
+      downside: "The change waits until you say that it may be merged.",
+    },
+    merged: {
+      upside: "The change joins the shared code without waiting for you.",
+      downside: "You do not see it before the merge; taking it back needs a new change.",
+    },
+    "pr-main": {
+      upside: "The work is ready for its last merge, and you decide when.",
+      downside: "It waits there for you, and other work can pile up behind it.",
+    },
+    "merged-main": {
+      upside: "The change goes all the way without waiting for you.",
+      downside: "A mistake reaches the main code without your last look.",
+    },
+    live: {
+      upside: "The change is in use as soon as it is done.",
+      downside: "A mistake is in use at once too, before you had a last look.",
+    },
   }),
 );
 
@@ -142,7 +183,8 @@ function meanings(w) {
 }
 
 /**
- * The project's stop points, in route order, each with its fixed label and its meaning here.
+ * The project's stop points, in route order, each with its fixed label, its meaning here and what it
+ * gives and costs.
  * @param {WaysOfWorking | null} ways @returns {StopPoint[]} */
 export function stopPoints(ways) {
   const m = ways ? meaningsOf(ways) : {};
@@ -150,6 +192,7 @@ export function stopPoints(ways) {
     id,
     label: STOP_LABELS[id],
     meaning: m[id] ?? NOT_RECORDED,
+    ...STOP_TRADE_OFFS[id],
   }));
 }
 

@@ -20,6 +20,7 @@ const { ASK_BUILTIN_REFUSED, makeCanUseTool, makeCallerQueue } =
 const { refuseQuestion } = await import("./question-gate.js");
 const { FLOW_VERSION } = await import("../features/tasks/flow-task.js");
 const { MAX_MEANING } = await import("../../lib/question-preset.js");
+const { assertTradeOffs } = await import("../features/tasks/question-test-support.js");
 
 /** @typedef {import("../../lib/types.js").Task} Task */
 
@@ -207,6 +208,7 @@ test("suggest (#151 row 10, #288): the matched option goes first and says so, on
   assert.equal(store.readTasks().filter((x) => x.preset === "develop").length, 2);
   const opts = /** @type {{ label: string, meaning: string }[]} */ (t.options);
   assert.equal(opts[0]?.label, ways.developConfirmOption("staging", "main")?.label);
+  assertTradeOffs(t.options, "the branch the owner named"); // #350
   assert.equal(opts[0]?.meaning, `${ways.developConfirmOption("staging", "main")?.meaning} Matched from the owner's words "staging".`); // prettier-ignore
   assert.equal(opts.length, 3);
   const [card] = cards(sent);

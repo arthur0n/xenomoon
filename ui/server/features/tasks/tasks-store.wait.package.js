@@ -25,14 +25,14 @@ const W = "waiting-owner";
 const askOf = (state) => (state.at === W && STEPS.has(state.from ?? "") ? state.packageAsk : undefined); // prettier-ignore
 
 /** The two options of a package wait card, or undefined when `state` is no such wait.
- * @param {WaitFlow} state @returns {{ to: string, label: string, meaning: string }[] | undefined} */
+ * @param {WaitFlow} state @returns {import("./tasks-store.wait.js").WaitOption[] | undefined} */
 export function packageOptions(state) {
   const ask = askOf(state);
   if (!ask) return undefined;
   const step = DISPLAY_NAMES[state.from ?? ""] ?? state.from;
   return [
-    { to: PACKAGE_YES, label: "Yes, run it", meaning: `this exact command may run in ${ask.cwd} while the issue stays at ${step}` }, // prettier-ignore
-    { to: PACKAGE_NO, label: "No", meaning: `this command is refused; the issue goes back to ${step}` }, // prettier-ignore
+    { to: PACKAGE_YES, label: "Yes, run it", meaning: `this exact command may run in ${ask.cwd} while the issue stays at ${step}`, upside: "The work goes on at once with the package change it asks for.", downside: "The project's packages change in a way nobody looked at in the approved Design." }, // prettier-ignore
+    { to: PACKAGE_NO, label: "No", meaning: `this command is refused; the issue goes back to ${step}`, upside: "The project's packages stay as the approved Design has them.", downside: "The agent must find another way, which can take longer or stop the issue again." }, // prettier-ignore
   ];
 }
 

@@ -47,8 +47,12 @@ test("#235 applyDrop: a dropped Design leaves its keep as earlierKeep; a Design 
 });
 
 test("waitOptions: label and meaning per move, the cancel text read from the drops table", () => {
-  assert.deepEqual(waitOptions(st({ at: "waiting-owner", from: "plan" })), [
-    { to: "plan", label: "Go on at Plan", meaning: "keeps every approval" },
-    { to: "design", label: "Back to Design", meaning: `cancels ${MOVE_DROPS.design?.text}` },
-  ]);
+  const options = waitOptions(st({ at: "waiting-owner", from: "plan" }));
+  assert.deepEqual(
+    options.map((o) => [o.to, o.label, o.meaning]),
+    [
+      ["plan", "Go on at Plan", "keeps every approval"],
+      ["design", "Back to Design", `cancels ${MOVE_DROPS.design?.text}`],
+    ],
+  );
 });

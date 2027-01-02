@@ -56,10 +56,10 @@ export const isP0Card = (card) =>
   !!card.rejectedP0 || [...P0_LABELS.keys()].every((l) => (card.options ?? []).some((o) => optionLabel(o) === l)); // prettier-ignore
 
 /** The two options of the card of rejected P0 `p0`.
- * @param {ReviewFinding} p0 @returns {{ to: string, label: string, meaning: string }[]} */
+ * @param {ReviewFinding} p0 @returns {import("./tasks-store.wait.js").WaitOption[]} */
 export const p0Options = (p0) => [
-  { to: P0_STANDS, label: "Rejection stands", meaning: `${p0.id} is not fixed and counts as rejected` }, // prettier-ignore
-  { to: P0_FIX, label: "Fix it", meaning: `${p0.id} goes to Fix after the last card, in one round with every open finding` }, // prettier-ignore
+  { to: P0_STANDS, label: "Rejection stands", meaning: `${p0.id} is not fixed and counts as rejected`, upside: "No fix round is spent on a problem the agent says this change does not have.", downside: "If the agent is wrong, a serious problem is merged with the change." }, // prettier-ignore
+  { to: P0_FIX, label: "Fix it", meaning: `${p0.id} goes to Fix after the last card, in one round with every open finding`, upside: "The serious problem is fixed before the change is merged.", downside: "It takes a fix round and a new review, also if the agent was right to reject it." }, // prettier-ignore
 ];
 
 /** What the card of rejected P0 `p0` of `review` stores beside its text: the head of the review

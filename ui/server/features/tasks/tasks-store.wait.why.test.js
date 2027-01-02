@@ -5,9 +5,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { contextRefusal } from "../../../lib/card-context.js";
+import { optionLabel } from "../../../lib/question-preset.js";
+import { STOP_LABELS } from "../../../lib/stop-points.js";
 import { alertsOf } from "../../core/http/status.js";
 import { move } from "./flow-machine.js";
 import { setFlow } from "./flow-task.js";
+import { assertTradeOffs } from "./question-test-support.js";
 import { repairWaits, withWaitCard } from "./tasks-store.wait.js";
 import { LOST_CARD_WHY, WAIT_WHY } from "./tasks-store.wait.why.js";
 
@@ -42,6 +45,14 @@ function cardOn(flow, why) {
 }
 
 const REVIEW = { head: HEAD, counts: { p0: 0, p1: 1, p2: 0, p3: 0 }, text: "## [P1] x\n- what: x breaks." }; // prettier-ignore
+/** A kept review whose one P0 an agent rejected. */
+const P0_REVIEW = {
+  ...REVIEW,
+  counts: { p0: 1, p1: 0, p2: 0, p3: 0 },
+  findings: [{ id: "F1", severity: "P0", title: "x", text: "x breaks.", rejection: { kind: "cannot-happen", reason: "r", evidence: "a.js:1", head: HEAD, by: "senior-analyst", at: NOW } }], // prettier-ignore
+};
+/** Every stop an adopt card can offer. */
+const STOPS = /** @type {const} */ (["merged", "pr-main", "merged-main", "live"]);
 
 test("each wait the server opens names its own why", () => {
   const pkg = { packageAsk: { command: "npm i -D -E x@1.2.3", cwd: "/tmp/alpha-app" } };
@@ -52,6 +63,46 @@ test("each wait the server opens names its own why", () => {
   assert.equal(cardOn({ at: W, from: "publish", review: REVIEW }).why, WAIT_WHY.review);
   const main = { ...REVIEW, mainPr: 7 };
   assert.equal(cardOn({ at: W, from: "publish", review: main }).why, WAIT_WHY.main);
+});
+
+/** One wait of every kind: its flow and the labels its card shows. */
+const WAITS = /** @type {[string, Record<string, unknown>, string[]][]} */ ([
+  ["return only", { from: "screening" }, ["Go on at Screening"]],
+  ["a move that cancels", { from: "build" }, ["Go on at Build", "Back to Design"]],
+  ["Contract to Proof", { from: "contract" }, ["Go on at Contract", "Go to Proof"]],
+  ["Proof failed", { from: "proof" }, ["Go on at Proof", "Go to Proof failed"]],
+  ["used budget", { from: "review", fix: 3, waitWhy: "The fix budget is used (3/3)." }, ["Go on at Review"]], // prettier-ignore
+  ["package", { from: "build", packageAsk: { command: "npm i -D -E x@1.2.3", cwd: "/tmp/alpha-app" } }, ["Yes, run it", "No"]], // prettier-ignore
+  ["records", { from: "build", recordsAsk: { count: 2, trial: "2 rows", command: "node fix.js", cwd: "/tmp/alpha-app", undo: "node undo.js" } }, ["Yes, change them", "No"]], // prettier-ignore
+  ["parts", { from: "publish", partsAsk: { parts: 51, commit: HEAD } }, ["Review all 51 parts", "Do not review now"]], // prettier-ignore
+  ["adopt", { from: "build", adoptAsk: { target: "main", prs: [{ number: 5, title: "One", headRefName: "alpha-5" }], stops: STOPS } }, [...STOPS.map((s) => `Adopt, How far: ${STOP_LABELS[s]}`), "No"]], // prettier-ignore
+  ["accept", { from: "fix", acceptKnown: true }, ["Go on at Fix", "Accept"]],
+  ["review", { from: "publish", review: REVIEW }, ["Merge as it is", "One more fix round"]],
+  ["develop to main", { from: "publish", review: { ...REVIEW, mainPr: 7 } }, ["Merge as it is", "Do not merge"]], // prettier-ignore
+  ["rejected P0", { from: "publish", review: P0_REVIEW }, ["Rejection stands", "Fix it"]],
+]);
+
+test("every kind of wait stores an upside and a downside on each option (#350)", () => {
+  for (const [kind, flow, labels] of WAITS) {
+    const { options = [] } = cardOn({ at: W, waitWhy: "The owner must choose.", ...flow });
+    assert.deepEqual(options.map(optionLabel), labels, kind);
+    assertTradeOffs(options, kind);
+  }
+});
+
+test("an issue whose stop has no known step offers every step, each with both texts (#350)", () => {
+  const { options = [] } = cardOn({ at: W, waitWhy: "The owner must choose." });
+  assert.ok(options.length > 3);
+  assertTradeOffs(options, "no known step");
+});
+
+test("the return, a move that cancels and any other move each have their own pair (#350)", () => {
+  const pair = (/** @type {string} */ from, /** @type {number} */ i) => {
+    const o = cardOn({ at: W, from, waitWhy: "The owner must choose." }).options?.[i];
+    return typeof o === "object" ? `${o.upside} ${o.downside}` : "";
+  };
+  const pairs = [pair("build", 0), pair("build", 1), pair("contract", 1), pair("proof", 1)];
+  assert.equal(new Set(pairs).size, 4);
 });
 
 test("a used budget is the why of the wait it forces", () => {

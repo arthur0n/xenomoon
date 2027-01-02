@@ -262,7 +262,7 @@ export function sliceViews(t) {
  */
 /** A board question's part of a row (#230, cardParts): its options with their meanings, why it
  * is asked now, its findings, the fixed line on the typed answer, and the answer once given.
- * @typedef {{ options: Array<{ label: string, meaning: string }>, why?: string | null, findings?: string | null, typedLine?: string, answered: string | null }} QuestionView
+ * @typedef {{ options: import("../approvals/card-rules.js").ShownOption[], why?: string | null, findings?: string | null, typedLine?: string, answered: string | null }} QuestionView
  */
 
 /** What one row shows. `tickTable`/`nextStatus` are task-rules.js TICK and NEXT_STATUS.

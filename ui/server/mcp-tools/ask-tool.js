@@ -35,7 +35,7 @@ import {
   SETUP_QUESTIONS,
 } from "../../lib/ways-of-working.js";
 import { projectBranchFacts } from "../../lib/git-branches.js";
-import { isSetupPreset, MAX_MEANING, presetFields } from "../../lib/question-preset.js";
+import { cardOption, isSetupPreset, MAX_MEANING, presetFields } from "../../lib/question-preset.js";
 import { issueTitle } from "../../lib/issue-title.js";
 import { issueLabel } from "../../lib/issue-ref.js";
 import { resolveToolIssue, toolIssueScope } from "./issue-ctx.js";
@@ -47,7 +47,7 @@ import { ISSUES_FIELD, askRemoval } from "./ask-tool.remove.js";
 /** @typedef {import("../../lib/types.js").QuestionPreset} QuestionPreset */
 /** @typedef {{ question?: string, why?: string, recommendation?: string, defaultAction?: string, options?: (string | { label: string, meaning?: string })[], issue?: number | string, repo?: string, kind?: QuestionPreset, suggest?: string, redo?: boolean, commands?: string[] }} AskInput */
 /** @typedef {{ content: { type: "text", text: string }[], isError: true }} ErrorResult */
-/** @typedef {{ id?: string, label: string, meaning: string }} BuiltOption */
+/** @typedef {{ id?: string } & import("../../lib/question-preset.js").WrittenOption} BuiltOption */
 /** @typedef {{ question: string, why: string, options: BuiltOption[] }} BuiltQuestion */
 /** @typedef {{ text: string, why: string, options: BuiltOption[], preset: { preset: QuestionPreset, repo?: string, issue?: number | string, project?: string, commands?: string[] } }} BuiltPreset */
 /** @typedef {import("../../lib/types.js").Task} Task */
@@ -252,14 +252,10 @@ function howFarPreset(input, repo, issue) {
       'ask refused: kind "how-far" needs the repo; this project names no single repo, pass repo: "owner/name".',
     );
   }
-  const options = howFarOptions(readWaysOfWorking(PROJECT_DIR)).map(({ label, meaning }) => ({
-    label,
-    meaning,
-  }));
   return {
     text: `How far does ${issueLabel(issue)} go?`,
     why: HOW_FAR_WHY,
-    options,
+    options: howFarOptions(readWaysOfWorking(PROJECT_DIR)),
     preset: { preset: "how-far", repo, issue },
   };
 }
@@ -300,7 +296,7 @@ function buildPreset(input) {
   return {
     text: q.question,
     why: q.why,
-    options: options.map(({ id, label, meaning }) => ({ id, label, meaning })),
+    options,
     preset: { preset: kind, ...(r.repo ? { repo: r.repo } : {}), ...(issue ? { issue } : {}) },
   };
 }
@@ -546,7 +542,7 @@ async function askPreset(send, log, input, key) {
     session: key,
   });
   if (refused) return refused;
-  const options = built.options.map(({ label, meaning }) => ({ label, meaning }));
+  const options = built.options.map(cardOption);
   const now = new Date().toISOString();
   const { list, refusal } = addQuestion({
     question: built.text,

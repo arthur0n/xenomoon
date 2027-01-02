@@ -15,7 +15,7 @@ import {
 } from "../../lib/spend-answer.js";
 
 /** @typedef {{ content: { type: "text", text: string }[], isError: true }} ErrorResult */
-/** @typedef {{ text: string, why: string, options: { label: string, meaning: string }[], preset: { preset: "spend", project: string, commands: string[] } }} SpendBuilt */
+/** @typedef {{ text: string, why: string, options: import("../../lib/question-preset.js").WrittenOption[], preset: { preset: "spend", project: string, commands: string[] } }} SpendBuilt */
 
 /** @param {string} text @returns {ErrorResult} */
 const fail = (text) => ({ content: [{ type: "text", text }], isError: true });
@@ -56,13 +56,15 @@ export function spendQuestion(input, projectDir = PROJECT_DIR) {
     return fail(`ask refused: the paid commands are already saved (${now.patterns.join(", ")}); it is not asked again. The owner edits the list by hand.`); // prettier-ignore
   if (now.state === "answered")
     return fail(`ask refused: the owner already answered the paid-commands question (${now.at}); it is not asked again.`); // prettier-ignore
-  /** @type {{ label: string, meaning: string }[]} */
+  /** @type {import("../../lib/question-preset.js").WrittenOption[]} */
   const options = commands.length
-    ? [{ label: SAVE_SPEND, meaning: "Every agent asks you first before it runs one of the listed commands." }] // prettier-ignore
+    ? [{ label: SAVE_SPEND, meaning: "Every agent asks you first before it runs one of the listed commands.", upside: "None of them spends money without your yes.", downside: "The work stops and waits for you each time one of them is needed." }] // prettier-ignore
     : [];
   options.push({
     label: NO_SPEND,
     meaning: "No command of this project costs money; the question is not asked again.",
+    upside: "The agents run the project's own commands without waiting for you.",
+    downside: "If one of them does cost money, it can spend it without asking you.",
   });
   return {
     text: commands.length

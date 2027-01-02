@@ -4,7 +4,7 @@
 // fakes and their handlers called directly. No SDK session, no child process.
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { testTempDir } from "../../lib/test-temp-dir.js";
 
@@ -20,7 +20,9 @@ const { dispatched, toolUseExtra } = await import("./design-tool-test-support.js
 const { makeTaskTool } = await import("./task-tool.js");
 const store = await import("../features/tasks/tasks-store.js");
 const ways = await import("../../lib/ways-of-working.js");
-const { ASK_WHY, asked, meant } = await import("../features/tasks/question-test-support.js");
+const { cardOption } = await import("../../lib/question-preset.js");
+const { ASK_WHY, assertTradeOffs, meant } =
+  await import("../features/tasks/question-test-support.js");
 
 beforeEach(() => {
   rmSync(path.join(scratch, ".xenomoon"), { recursive: true, force: true });
@@ -268,52 +270,6 @@ test("form: no tool_use id, or an id with no label, shows unknown and takes no o
   assert.deepEqual(queue.pending("mcp__ui__form"), ["designer"]);
 });
 
-// #124 row 10: a preset question keeps `kind: "question"` and carries preset, repo and issue; a
-// free question carries none. Options may be `{ label, meaning }`, clamped on both store paths.
-test("store: a preset question keeps its fields beside kind question; a free one has none", () => {
-  const now = "2026-12-04T00:00:00.000Z";
-  store.addQuestion(asked({ question: "How far?", now, preset: { preset: "how-far", repo: "acme/app", issue: 7 } })); // prettier-ignore
-  store.addQuestion(asked({ question: "Free?", options: meant(["a"]), now }));
-  const [preset, free] = store.readTasks();
-  assert.equal(preset?.kind, "question");
-  assert.deepEqual([preset?.preset, preset?.repo, preset?.issue], ["how-far", "acme/app", 7]);
-  assert.equal(free?.kind, "question");
-  assert.deepEqual([free?.preset, free?.repo, free?.issue], [undefined, undefined, undefined]);
-});
-
-test("store: a same-title preset question for another issue is a new task, the same one coalesces", () => {
-  const now = "2026-12-04T00:00:00.000Z";
-  const p = { preset: /** @type {const} */ ("how-far"), repo: "acme/app", issue: 7 };
-  store.addQuestion(asked({ question: "How far?", now, preset: p }));
-  store.addQuestion(asked({ question: "How far?", now, preset: { ...p, issue: 8 } }));
-  store.addQuestion(asked({ question: "How far?", now, preset: p }));
-  assert.deepEqual(
-    store.readTasks().map((t) => t.issue),
-    [7, 8],
-  );
-});
-
-// A meaning over its limit is refused, never cut (#230, tasks-store.question.limits.test.js): here
-// each meaning fits, and the count and the labels are clamped.
-test("store: object options are clamped on a new question and on a coalesced refresh", () => {
-  const now = "2026-12-04T00:00:00.000Z";
-  const opts = Array.from({ length: 10 }, (_, i) => ({
-    label: `${i}`.padEnd(200, "x"),
-    meaning: "m".repeat(300),
-  }));
-  store.addQuestion(asked({ question: "Pick?", options: opts, now }));
-  const fresh = store.readTasks()[0]?.options ?? [];
-  store.addQuestion(asked({ question: "Pick?", options: [...opts, ...meant(["plain"])].slice(-3), now })); // prettier-ignore
-  const refreshed = store.readTasks()[0]?.options ?? [];
-  assert.equal(fresh.length, 8);
-  assert.deepEqual(fresh[0], { label: "0".padEnd(120, "x"), meaning: "m".repeat(300) });
-  assert.deepEqual(refreshed, [
-    { label: "8".padEnd(120, "x"), meaning: "m".repeat(300) },
-    { label: "9".padEnd(120, "x"), meaning: "m".repeat(300) },
-    ...meant(["plain"]),
-  ]);
-});
-
 // #124 row 10b: preset kinds. The tool builds question and options; the agent passes kind + issue.
 /** A preset call: no agent-written question or recommendation. @param {Record<string, unknown>} over */
 const preset = (over) => ({
@@ -351,10 +307,7 @@ test("how-far: options and meanings come from the recorded way, repo from .issue
     assert.equal(isError(r), false, textOf(r));
     const t = onlyQuestion();
     const want = ways.howFarOptions(ways.parseWaysOfWorking(block));
-    assert.deepEqual(
-      t.options,
-      want.map(({ label, meaning }) => ({ label, meaning })),
-    );
+    assert.deepEqual(t.options, want.map(cardOption));
     assert.equal(t.title, "How far does #7 go?");
     assert.doesNotMatch(t.title, /recommend/);
     assert.deepEqual([t.preset, t.repo, t.issue], ["how-far", "acme/app", 7]);
@@ -442,10 +395,7 @@ test("way: built from SETUP_QUESTIONS when the project has no block (go-live wai
     const t = onlyQuestion();
     const q = ways.SETUP_QUESTIONS[kind];
     assert.equal(t.title, q.question);
-    assert.deepEqual(
-      t.options,
-      q.options.map(({ label, meaning }) => ({ label, meaning })),
-    );
+    assert.deepEqual(t.options, q.options.map(cardOption));
     assert.deepEqual([t.preset, t.repo, t.issue], [kind, "acme/app", undefined]);
   }
 });
@@ -520,18 +470,6 @@ test("free question: no why, or an option without a meaning, is refused naming t
   assert.equal(store.readTasks().length, 0);
 });
 
-test("store: addQuestion refuses a question without why or option meanings and writes nothing", () => {
-  const now = "2026-12-04T00:00:00.000Z";
-  const noWhy = store.addQuestion({ question: "No why?", agent: "main", now });
-  assert.match(noWhy.refusal ?? "", /no "why"/);
-  const bare = store.addQuestion(asked({ question: "Bare?", options: ["x"], now }));
-  assert.match(bare.refusal ?? "", /"meaning" .* for "x"/);
-  assert.deepEqual(store.readTasks(), []);
-  const ok = store.addQuestion(asked({ question: "Fine?", options: meant(["x"]), now }));
-  assert.equal(ok.refusal, undefined);
-  assert.equal(store.readTasks()[0]?.why, ASK_WHY);
-});
-
 test("preset kinds: an agent-written why is refused; the tool writes its own", async () => {
   bindRepo();
   const { call } = makeAsk();
@@ -566,3 +504,52 @@ test("every tool-built card passes the card check: how-far for each way, and eac
     assert.equal(contextRefusal({ about: "How far?", why: ways.HOW_FAR_WHY, options: opts }), undefined); // prettier-ignore
   }
 });
+
+// #350: every fixed kind through the real call, read from the stored card: a builder or a copy on
+// the way that drops an upside or a downside is seen here, the removal card included.
+/** Ask one fixed kind on an empty board and check its stored card. @param {Record<string, unknown>} input
+ * @param {number} count the options the card must show @param {() => unknown} [before] */
+async function cardStatesBoth(input, count, before) {
+  rmSync(path.join(scratch, ".xenomoon"), { recursive: true, force: true });
+  await before?.();
+  const name = JSON.stringify(input);
+  const r = await makeAsk().call(preset(input));
+  assert.equal(isError(r), false, `${name}: ${textOf(r)}`);
+  const { options } = onlyQuestion();
+  assert.equal(options?.length, count, name);
+  assertTradeOffs(options, name);
+}
+
+test("how-far and every setup kind store an upside and a downside on each option (#350)", async () => {
+  bindRepo();
+  const recorded = () => {
+    assert.ok(ways.writeWaysOfWorking(scratch, { ...BLOCKS[1], defaultStop: "pr" }));
+  };
+  const develop = () => {
+    assert.ok(ways.writeWaysOfWorking(scratch, BLOCKS[2]));
+  };
+  await cardStatesBoth({ kind: "how-far", issue: 7 }, 7); // no recorded way
+  await cardStatesBoth({ kind: "how-far", issue: 7 }, 6, recorded);
+  await cardStatesBoth({ kind: "how-far", issue: 7 }, 8, develop);
+  await cardStatesBoth({ kind: "way" }, 3);
+  await cardStatesBoth({ kind: "develop", suggest: "develop" }, 2);
+  for (const kind of ["branches", "worktree", "go-live"])
+    await cardStatesBoth({ kind, redo: true }, 2, recorded);
+  await cardStatesBoth({ kind: "default-stop", redo: true }, 6, recorded);
+});
+
+test("the base-repo, spend and removal cards store an upside and a downside on each option (#350)", async () => {
+  // First, with no repo bound: a first placement reads GitHub in a project that has one (#232).
+  const removal = { kind: "remove-issues", issues: [84], _by: "main" };
+  await cardStatesBoth(removal, 2, () => placeIssue(84, "design"));
+  bindRepo();
+  await cardStatesBoth({ kind: "base-repo" }, 2, writeWorkspace);
+  await cardStatesBoth({ kind: "spend", commands: ["gen-assets"] }, 2);
+});
+
+/** A project of one code repo with an address its updates may come from. */
+function writeWorkspace() {
+  const repos = [{ name: "app", path: "app", remote: "https://github.com/acme/app.git", upstream: "https://github.com/tmpl/app.git" }]; // prettier-ignore
+  mkdirSync(path.join(scratch, ".xenomoon"), { recursive: true });
+  writeFileSync(path.join(scratch, ".xenomoon", "workspace.json"), JSON.stringify({ version: 1, repos })); // prettier-ignore
+}

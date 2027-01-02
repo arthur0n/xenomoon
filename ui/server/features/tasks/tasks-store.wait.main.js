@@ -21,8 +21,8 @@ export function mainOptions(review) {
   if (!review?.mainPr) return undefined;
   const short = review.head.slice(0, 12);
   return [
-    { to: ACCEPT_REVIEW, label: "Merge as it is", meaning: `accepts these findings on commit ${short} of pull request #${review.mainPr} and merges it into main` }, // prettier-ignore
-    { to: DECLINE_REVIEW, label: "Do not merge", meaning: `declines commit ${short} of pull request #${review.mainPr}; the issue goes to Ready, not published, and nothing merges it until a newer acceptance or a new commit` }, // prettier-ignore
+    { to: ACCEPT_REVIEW, label: "Merge as it is", meaning: `accepts these findings on commit ${short} of pull request #${review.mainPr} and merges it into main`, upside: "The reviewed work is merged now, with no more fixing first.", downside: "The serious problems the review found are merged with it and must be fixed later." }, // prettier-ignore
+    { to: DECLINE_REVIEW, label: "Do not merge", meaning: `declines commit ${short} of pull request #${review.mainPr}; the issue goes to Ready, not published, and nothing merges it until a newer acceptance or a new commit`, upside: "The serious problems stay out until they are fixed.", downside: "None of this work is published for now, also the parts that have no problem." }, // prettier-ignore
   ];
 }
 

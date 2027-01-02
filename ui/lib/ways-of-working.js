@@ -4,7 +4,14 @@
 // only: the Claude Code hook process imports it, so never `ui/server/core/config.js`.
 import { readProjectSetting, writeProjectSettings } from "./project-settings.js";
 import { MAX_MEANING, SETUP_ORDER } from "./question-preset.js";
-import { STOP_IDS, STOP_LABELS, stopOfLabel, stopPoints, stopRoute } from "./stop-points.js";
+import {
+  STOP_IDS,
+  STOP_LABELS,
+  STOP_TRADE_OFFS,
+  stopOfLabel,
+  stopPoints,
+  stopRoute,
+} from "./stop-points.js";
 
 /** @typedef {import("./stop-points.js").StopId} StopId */
 /** @typedef {import("./stop-points.js").StopPoint} StopPoint */
@@ -29,12 +36,29 @@ export const DEFAULT_DEVELOP = "develop";
 
 /**
  * One option of a setup question.
- * @typedef {{ id: string, label: string, meaning: string }} SetupOption
+ * @typedef {{ id: string } & import("./question-preset.js").WrittenOption} SetupOption
  */
 /**
  * One way of working: a setup option plus whether each change goes on its own branch.
  * @typedef {SetupOption & { branches: boolean }} WayOption
  */
+
+/** @typedef {import("./question-preset.js").TradeOff} TradeOff */
+/** What pushing straight to main gives and costs (#350): one text for the way and its setup answer. */
+const STRAIGHT = /** @type {const} */ ({
+  upside: "The fastest way: a finished change needs no extra step.",
+  downside: "Nobody checks a change before it counts, so a mistake reaches everyone at once.",
+});
+/** What a branch for each change gives and costs. */
+const BRANCHED = /** @type {const} */ ({
+  upside: "Each change can be read and checked alone before it is merged.",
+  downside: "Every change takes an extra step, and finished work can wait for its merge.",
+});
+/** What a develop branch gives and costs. */
+const DEVELOPED = /** @type {const} */ ({
+  upside: "Changes can be tried together before they reach the main code.",
+  downside: "The slowest way: every change is merged twice, and finished work can wait in between.",
+});
 
 /** The ways of working, defined once: WAYS, the Way type and SETUP_QUESTIONS.way derive from it. */
 const WAY_OPTIONS = /** @satisfies {readonly WayOption[]} */ (
@@ -44,18 +68,21 @@ const WAY_OPTIONS = /** @satisfies {readonly WayOption[]} */ (
       label: "Push directly to main (POC, MVP, experiments)",
       meaning:
         "Every change is committed and pushed straight to main. No branches, no pull requests.",
+      ...STRAIGHT,
       branches: false,
     },
     {
       id: "pr-into-main",
       label: "Branch, then pull request into main",
       meaning: "Each change goes on its own branch; a pull request merges it into main.",
+      ...BRANCHED,
       branches: true,
     },
     {
       id: "pr-into-develop",
       label: "Branch, then pull request into develop, then main",
       meaning: `Each change goes on its own branch; a pull request merges it into ${DEFAULT_DEVELOP}, which is merged into main later.`,
+      ...DEVELOPED,
       branches: true,
     },
   ])
@@ -79,11 +106,11 @@ export { SETUP_ORDER };
 
 /** A setup question: `why` is the fixed sentence of why the owner is asked now, the card's
  * why-now line (#230, ui/lib/card-context.js). @typedef {{ question: string, why: string, options: SetupOption[] }} SetupQuestion */
-/** @param {string} yes @param {string} yesMeaning @param {string} no @param {string} noMeaning
- * @returns {SetupOption[]} */
-const yesNo = (yes, yesMeaning, no, noMeaning) => [
-  { id: "yes", label: yes, meaning: yesMeaning },
-  { id: "no", label: no, meaning: noMeaning },
+/** @typedef {import("./question-preset.js").WrittenOption} WrittenOption */
+/** @param {WrittenOption} yes @param {WrittenOption} no @returns {SetupOption[]} */
+const yesNo = (yes, no) => [
+  { id: "yes", ...yes },
+  { id: "no", ...no },
 ];
 
 /** The develop option's meaning, whole and inside MAX_MEANING (#230): a branch name too long for
@@ -119,11 +146,14 @@ export const SETUP_QUESTIONS = {
         id: "main-only",
         label: "Main only",
         meaning: "Changes reach main; there is no develop branch.",
+        upside: "One step less: a merged change is at its last place.",
+        downside: "There is no place to try changes together before they count.",
       },
       {
         id: "develop",
         label: "Main plus a develop branch",
         meaning: developMeaning(DEFAULT_DEVELOP),
+        ...DEVELOPED,
       },
     ],
   },
@@ -131,20 +161,35 @@ export const SETUP_QUESTIONS = {
     question: "Does each change go on its own feature branch?",
     why: "The way of working is being set up; the flow must know whether a change gets its own branch before it commits anything.",
     options: yesNo(
-      "Yes, a feature branch per change",
-      "Each change goes on its own branch; a pull request merges it.",
-      "No, push to main",
-      "Every change is committed and pushed straight to main. No branches, no pull requests.",
+      {
+        label: "Yes, a feature branch per change",
+        meaning: "Each change goes on its own branch; a pull request merges it.",
+        ...BRANCHED,
+      },
+      {
+        label: "No, push to main",
+        meaning:
+          "Every change is committed and pushed straight to main. No branches, no pull requests.",
+        ...STRAIGHT,
+      },
     ),
   },
   worktree: {
     question: "Does each feature branch get its own git worktree?",
     why: "The way of working is being set up; the flow must know where a change's branch is checked out before it starts one.",
     options: yesNo(
-      "Yes, a worktree per change",
-      "The framework creates a separate git worktree for each change's branch.",
-      "No worktrees",
-      "Each change's branch is checked out in the project folder itself.",
+      {
+        label: "Yes, a worktree per change",
+        meaning: "The framework creates a separate git worktree for each change's branch.",
+        upside: "Several changes can be worked on at the same time without mixing their files.",
+        downside: "Each copy takes disk space and needs its own installed packages.",
+      },
+      {
+        label: "No worktrees",
+        meaning: "Each change's branch is checked out in the project folder itself.",
+        upside: "Everything stays in one folder, with its packages installed once.",
+        downside: "Only one change can be worked on at a time.",
+      },
     ),
   },
   "default-stop": {
@@ -154,6 +199,7 @@ export const SETUP_QUESTIONS = {
       id,
       label: STOP_LABELS[id],
       meaning: "The project's default stop; an issue can set its own.",
+      ...STOP_TRADE_OFFS[id],
     })),
   },
   "go-live": {
@@ -164,11 +210,15 @@ export const SETUP_QUESTIONS = {
         id: "ci",
         label: "A CI workflow deploys what lands on main",
         meaning: "A workflow that runs on push to main deploys it.",
+        upside: "A change that lands goes out without work by hand.",
+        downside: "A mistake that lands goes out too, with no stop in between.",
       },
       {
         id: "none",
         label: "Nothing deploys after main",
         meaning: "Landing on main is the last step; nothing deploys it.",
+        upside: "Nothing goes out by accident when a change lands.",
+        downside: "If the project runs somewhere, somebody must put each change there by hand.",
       },
     ],
   },
@@ -276,7 +326,7 @@ export function developConfirmOption(words, main) {
   const name = words?.trim();
   if (!isSafeBranch(name) || name === main) return undefined;
   const label = developNamedLabel(name);
-  return { id: `develop:${name}`, label, meaning: developMeaning(name) };
+  return { id: `develop:${name}`, label, meaning: developMeaning(name), ...DEVELOPED };
 }
 
 /** A setup question as the ask tool puts it: develop names the develop branch and, from the

@@ -1,6 +1,6 @@
 // The chat card of a preset board question (#151): what card-rules.js cardParts gives (#230), the
 // view the task panel draws too: the question, why it is asked now, the findings, the note, one
-// button per option with its meaning written beside it (also its tooltip; on a wait card the pick
+// button per option with its meaning written beside it and its upside and downside under it (also its tooltip; on a wait card the pick
 // is the flow move, #153), the Other choice (#288) and an own-answer field with its fixed line and
 // Send. #304: a click only selects (words typed select Other); Send sends the pick. It answers
 // with the board's own `task_update` (card-rules.js boardAnswerMsg) and settles from the `tasks`
@@ -11,6 +11,7 @@
 // (TaskAnswer.jsx) keeps sending on one click.
 import { useState } from "react";
 import AgentChip from "../../components/AgentChip.jsx";
+import OptionTradeOff from "../../components/OptionTradeOff.jsx";
 import {
   OTHER_LABEL,
   OTHER_MEANING,
@@ -112,6 +113,7 @@ export default function BoardAskCard({ task, send, refusals = 0 }) {
           return o.meaning ? (
             <div key={o.label} className="approval-mini-row wait-option">
               {button} <span className="wait-option-meaning">{o.meaning}</span>
+              <OptionTradeOff upside={o.upside} downside={o.downside} />
             </div>
           ) : (
             button

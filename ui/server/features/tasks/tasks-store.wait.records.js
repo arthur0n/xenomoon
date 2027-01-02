@@ -27,14 +27,14 @@ const W = "waiting-owner";
 const askOf = (state) => (state.at === W && STEPS.has(state.from ?? "") ? state.recordsAsk : undefined); // prettier-ignore
 
 /** The two options of a record card, or undefined when `state` is no such wait.
- * @param {WaitFlow} state @returns {{ to: string, label: string, meaning: string }[] | undefined} */
+ * @param {WaitFlow} state @returns {import("./tasks-store.wait.js").WaitOption[] | undefined} */
 export function recordsOptions(state) {
   const ask = askOf(state);
   if (!ask) return undefined;
   const step = DISPLAY_NAMES[state.from ?? ""] ?? state.from;
   return [
-    { to: RECORDS_YES, label: "Yes, change them", meaning: `this exact command may run in ${ask.cwd} while the issue stays at ${step}` }, // prettier-ignore
-    { to: RECORDS_NO, label: "No", meaning: `this command is refused; the issue goes back to ${step}` }, // prettier-ignore
+    { to: RECORDS_YES, label: "Yes, change them", meaning: `this exact command may run in ${ask.cwd} while the issue stays at ${step}`, upside: "The records are changed as the approved Design plans, and the issue goes on.", downside: "Real records change; if the result is wrong, the undo on this card must be run." }, // prettier-ignore
+    { to: RECORDS_NO, label: "No", meaning: `this command is refused; the issue goes back to ${step}`, upside: "The records stay exactly as they are.", downside: "The issue cannot finish the part that needs this change." }, // prettier-ignore
   ];
 }
 

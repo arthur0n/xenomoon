@@ -3,6 +3,9 @@
 // agent opens carries the agent's own why (op "flow" `why`, kept as `flow.waitWhy`); a red slice
 // and a used budget keep theirs there too (tasks-store.slice.js, flow-machine.js overBudget).
 // tasks-store.wait.js cardShown picks one; ui/lib/card-context.js refuses a card with none.
+// Also what the owner gains and loses by each move a wait card offers (#350, moveTradeOff).
+
+/** @typedef {import("../../../lib/question-preset.js").TradeOff} TradeOff */
 
 /** @type {Readonly<Record<"package" | "records" | "adopt" | "p0" | "review" | "main", string>>} */
 export const WAIT_WHY = Object.freeze({
@@ -20,3 +23,39 @@ export const WAIT_WHY = Object.freeze({
 
 /** The why of a wait whose card was lost and had no kept why (repairWaits, waitHold). */
 export const LOST_CARD_WHY = "The earlier card of this wait was lost; this card replaces it.";
+
+/** What a move to a step that is no plain return gives and costs, where the step decides it: from
+ * Contract to Proof, and from Proof to Proof failed. @type {Readonly<Record<string, TradeOff>>} */
+const STEP_TRADE_OFF = Object.freeze({
+  proof: {
+    upside: "Nothing has to be built: the issue goes straight to the check that it works.",
+    downside: "If something does have to be built, it is found out only at that check.",
+  },
+  "proof-failed": {
+    upside: "It is on record that this does not work, and the work on it can start again.",
+    downside: "The issue needs another fix and a new proof before it can close.",
+  },
+});
+
+/** The upside and the downside of a move out of Waiting for the owner (tasks-store.wait.js
+ * moveOption): `back` the return to the step it stopped at, `drops` a move that cancels something.
+ * General on purpose: they name no branch, path or id, and cannot know the case.
+ * @param {string} to @param {{ back: boolean, drops: boolean }} move @returns {TradeOff} */
+export function moveTradeOff(to, { back, drops }) {
+  if (back)
+    return {
+      upside: "The issue goes on with everything that is already done and approved.",
+      downside: "If the reason it stopped is not solved, it can stop at the same place again.",
+    };
+  if (drops)
+    return {
+      upside: "The plan can be changed before more work is built on it.",
+      downside: "It takes longer: a Design must be written, reviewed and approved by you first.",
+    };
+  return (
+    STEP_TRADE_OFF[to] ?? {
+      upside: "The issue moves to the step you think fits, without finishing the one it is at.",
+      downside: "What the skipped steps would have found or approved is missing later.",
+    }
+  );
+}

@@ -27,10 +27,13 @@ test("the card opens only on a wait from Publish and shows N parts and the commi
   assert.match(card?.title ?? "", /#84: review all 51 parts\?/);
   assert.match(card?.fields.findings ?? "", new RegExp(`Parts to review: 51 .*\\nCommit: ${C1}`));
   const [yes, no] = partsOptions(flowOf(list)) ?? [];
-  assert.equal(yes?.label, "Review all 51 parts");
-  assert.match(yes?.meaning ?? "", /up: the push can go on\. down: hours, and plan use/);
-  assert.equal(no?.label, "Do not review now");
-  assert.match(no?.meaning ?? "", /up: nothing used\. down: nothing is pushed/);
+  assert.ok(yes && no);
+  assert.equal(yes.label, "Review all 51 parts");
+  assert.match(yes.meaning, /Holds for commit [0-9a-f]{12} only/);
+  assert.match(`${yes.upside} ${yes.downside}`, /the push can go on.* hours .* plan/);
+  assert.equal(no.label, "Do not review now");
+  assert.match(no.meaning, /goes to Ready, not published/);
+  assert.match(`${no.upside} ${no.downside}`, /no plan use.* Nothing is pushed/);
   assert.equal(partsAnswer(list, 84, C1), "not asked", "no pick yet");
 });
 

@@ -30,14 +30,14 @@ export const PARTS_NO_TO = "ready-not-published";
 /** The ask of a wait of `state` from Publish, or undefined. @param {PartsFlow | undefined} state */
 const askOf = (state) => (state?.at === W && state.from === FROM ? state.partsAsk : undefined);
 
-/** The two options of a parts card, each with its up and down, or undefined when `state` is no
- * such wait. @param {PartsFlow} state @returns {{ to: string, label: string, meaning: string }[] | undefined} */
+/** The two options of a parts card, each with its upside and downside, or undefined when `state` is
+ * no such wait. @param {PartsFlow} state @returns {import("./tasks-store.wait.js").WaitOption[] | undefined} */
 export function partsOptions(state) {
   const ask = askOf(state);
   if (!ask) return undefined;
   return [
-    { to: PARTS_YES, label: `Review all ${ask.parts} parts`, meaning: `up: the push can go on. down: hours, and plan use. Holds for commit ${ask.commit.slice(0, 12)} only` }, // prettier-ignore
-    { to: PARTS_NO, label: "Do not review now", meaning: "up: nothing used. down: nothing is pushed; the issue goes to Ready, not published" }, // prettier-ignore
+    { to: PARTS_YES, label: `Review all ${ask.parts} parts`, meaning: `every part is reviewed now. Holds for commit ${ask.commit.slice(0, 12)} only`, upside: "The whole change is checked, and the push can go on after it.", downside: "It can take hours and uses a large share of your plan." }, // prettier-ignore
+    { to: PARTS_NO, label: "Do not review now", meaning: "no review runs; the issue goes to Ready, not published", upside: "No time and no plan use goes into the review now.", downside: "Nothing is pushed until the review is done." }, // prettier-ignore
   ];
 }
 

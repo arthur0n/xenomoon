@@ -36,3 +36,4 @@
 - [The normal security review reads only our own commits](345-the-normal-security-review-reads-only-our-own-commits.md) — The normal security review reads only our own commits; the code a base-repo update brings is reviewed by its own process.
 - [A hand merge does not replace the review](348-a-hand-merge-does-not-replace-the-review.md) — Publish goes on after a merge made by hand only when a review let that exact commit through; without one, the review runs first.
 - [A merged pull request is not judged by its checks](348-a-merged-pull-request-is-not-judged-by-its-checks.md) — Publish does not judge a pull request by its checks once it is merged at the published commit.
+- [A confirmation is a field whose picks the tool writes](350-a-confirmation-is-a-field-whose-picks-the-tool-writes.md) — The only options exempt from the upside and downside rule are the fixed picks of the form's confirm field, which the tool writes and no agent can word.

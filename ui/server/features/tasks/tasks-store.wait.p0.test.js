@@ -106,6 +106,27 @@ test("Rejection stands on the first: saved, the second card opens, still waiting
   assert.match(r.info ?? "", /F1: "Rejection stands" is saved\. Card \S+ is open for the next rejected P0/); // prettier-ignore
 });
 
+test("the next card cannot open: the pick is refused with why, nothing is saved and the old card stays open (#350)", () => {
+  waitOn(TWO_P0, ["F1", "F2"]);
+  // An id so long that the meanings of the second P0's options pass the limit of the card check.
+  const long = "F".repeat(320);
+  const list = board().map((t) => {
+    const review = t.flow?.review;
+    if (!t.flow || !review) return t;
+    const findings = review.findings?.map((f) => (f.id === "F2" ? { ...f, id: long } : f));
+    return { ...t, flow: { ...t.flow, review: { ...review, findings } } };
+  });
+  writeFileSync(tasksFile, JSON.stringify(list, null, 2));
+  const first = card()?.id;
+  const before = board();
+  const r = click(STANDS);
+  assert.match(r.error ?? "", /^answer refused: the next card of #162 did not open: card refused: the "meaning" of "Rejection stands" has \d+ characters/); // prettier-ignore
+  assert.match(r.error ?? "", new RegExp(`not saved and ${first} is still open`));
+  assert.deepEqual(board(), before, "the file is unchanged");
+  assert.deepEqual([openCards().length, card()?.id], [1, first]);
+  assert.deepEqual(owners(), [undefined, undefined]);
+});
+
 test("every P0 stands and nothing open: back at Publish with the review kept; rejectionsClear passes; no round", () => {
   waitOn(TWO_P0, ["F1", "F2"]);
   click(STANDS);

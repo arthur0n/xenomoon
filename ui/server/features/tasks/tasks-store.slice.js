@@ -14,6 +14,9 @@ import { writeFlowRecord, writeTasks } from "./tasks-store.js";
 import { openFlowOf, withWaitCard } from "./tasks-store.wait.js";
 
 /** @typedef {import("../../../lib/types.js").Task} Task */
+/** @typedef {{ list: Task[], error?: string, info?: string }} OpResult */
+/** A red that used the limit: the board with it counted, its op, the card's why and the line said.
+ * @typedef {{ list: Task[], op: { issue?: string | number, _by?: string, _session?: string }, why: string, head: string }} Red */
 
 /**
  * Op "flow" with `slice`: marks slice n of the issue finished through writeFlowRecord +
@@ -22,8 +25,9 @@ import { openFlowOf, withWaitCard } from "./tasks-store.wait.js";
  * With `red: true` it marks the slice red instead (redSliceOp, #83).
  * @param {Task[]} list @param {{ op: string, issue?: string | number, to?: string, slice?: number, red?: boolean, _by?: string, _session?: string }} op
  * @param {import("./flow-task.js").ProjectRules} rules @param {string} now
+ * @param {typeof withWaitCard} [openCard] opens the owner's card of a used red limit (toOwner); withWaitCard when absent
  * @returns {{ list: Task[], error?: string, info?: string }} */
-export function sliceOp(list, op, rules, now) {
+export function sliceOp(list, op, rules, now, openCard) {
   const n = op.slice;
   if (op.op !== "flow")
     return {
@@ -39,7 +43,8 @@ export function sliceOp(list, op, rules, now) {
       `op "flow" refused: one call moves the issue OR marks a slice: send them as two calls.`,
     );
   const { key, state } = openFlowOf(list, op.issue);
-  if (state?.route === "small") return smallRedOp(op, key ?? "", state, rules, now, refuse);
+  const owner = (/** @type {Red} */ red) => toOwner(red, rules, now, openCard);
+  if (state?.route === "small") return smallRedOp(op, key ?? "", state, rules, owner, refuse);
   if (n == null)
     return refuse(`op "flow" refused: "red" goes with "slice" on an issue with a Design ({op:"flow", issue:84, slice:2, red:true}).`); // prettier-ignore
   if (typeof n !== "number" || !Number.isInteger(n) || n < 1)
@@ -48,7 +53,7 @@ export function sliceOp(list, op, rules, now) {
     );
   if (op.red != null && op.red !== true)
     return refuse(`op "flow" refused: "red" is true or absent ({op:"flow", issue:84, slice:2, red:true}).`); // prettier-ignore
-  if (op.red === true) return redSliceOp(op, n, rules, now, refuse);
+  if (op.red === true) return redSliceOp(op, n, rules, owner, refuse);
   const res = writeFlowRecord(op.issue ?? "", (flow) => markSlice(flow, n));
   // writeFlowRecord and markSlice speak for every caller; op "flow" marks their refusal itself.
   if ("error" in res) return refuse(`op "flow" refused: ${res.error}`);
@@ -65,10 +70,10 @@ export function sliceOp(list, op, rules, now) {
  * (marked or red) is refused and the refusal names the right call.
  * @param {{ issue?: string | number, slice?: number, red?: boolean, _by?: string, _session?: string }} op
  * @param {string} key @param {import("../../../lib/types.js").FlowState} state
- * @param {import("./flow-task.js").ProjectRules} rules @param {string} now
+ * @param {import("./flow-task.js").ProjectRules} rules @param {(red: Red) => OpResult} owner toOwner
  * @param {(error: string) => { list: Task[], error: string }} refuse
- * @returns {{ list: Task[], error?: string, info?: string }} */
-function smallRedOp(op, key, state, rules, now, refuse) {
+ * @returns {OpResult} */
+function smallRedOp(op, key, state, rules, owner, refuse) {
   const label = issueLabel(key);
   const call = `{op:"flow", issue:${issueArg(key)}, red:true}`;
   if (op.slice != null)
@@ -83,19 +88,23 @@ function smallRedOp(op, key, state, rules, now, refuse) {
   if (reds < RED_LIMIT)
     return { list: res.list, info: `${head} Fix it once.\n${flowLine(res.state, false, false, rules)}` }; // prettier-ignore
   const why = `The build failed its checks ${reds === 2 ? "twice" : `${reds} times`}.`;
-  return toOwner(res.list, { ...op, issue: key }, why, head, rules, now);
+  return owner({ list: res.list, op: { ...op, issue: key }, why, head });
 }
 
 /** The move to Waiting for the owner with its card, in one write, after a red that used the limit.
- * @param {Task[]} list @param {{ issue?: string | number, _by?: string, _session?: string }} op
- * @param {string} why @param {string} head @param {import("./flow-task.js").ProjectRules} rules
- * @param {string} now @returns {{ list: Task[], error?: string, info?: string }} */
-function toOwner(list, op, why, head, rules, now) {
+ * The wait is saved only with its card (#350): when the card is refused nothing is written here and
+ * the refusal goes back to the agent. The red itself was saved before, so the issue stays at Build
+ * with its reds counted, and the next red tries the card again.
+ * @param {Red} red @param {import("./flow-task.js").ProjectRules} rules @param {string} now
+ * @param {typeof withWaitCard} [openCard] @returns {OpResult} */
+function toOwner({ list, op, why, head }, rules, now, openCard = withWaitCard) {
   const moved = setFlow(list, { issue: op.issue, to: "waiting-owner", why }, now, rules);
   if (moved.error) return { list, error: `${head} ${moved.error}` };
-  const carded = withWaitCard(moved.list, op.issue, now, op._by, why, rules, op._session);
+  const carded = openCard(moved.list, op.issue, now, op._by, why, rules, op._session);
+  if (!carded.card)
+    return { list, error: `op "flow" refused: ${head} The owner's card did not open: ${carded.refusal ?? "no card was made."} The red is counted and the issue stays at Build; the next red tries the card again.` }; // prettier-ignore
   writeTasks(carded.list);
-  const said = carded.card ? `\nCard ${carded.card} is open for the owner: ${why}` : "";
+  const said = `\nCard ${carded.card} is open for the owner: ${why}`;
   return { list: carded.list, info: `${head} ${why}\n${moved.info ?? ""}${said}` };
 }
 
@@ -104,10 +113,10 @@ function toOwner(list, op, why, head, rules, now) {
  * through writeFlowRecord. The RED_LIMIT-th red of the slice then moves the issue to Waiting for
  * the owner (setFlow) and opens its wait card in that write, the card's note naming the slice.
  * @param {{ issue?: string | number, _by?: string, _session?: string }} op @param {number} n
- * @param {import("./flow-task.js").ProjectRules} rules @param {string} now
+ * @param {import("./flow-task.js").ProjectRules} rules @param {(red: Red) => OpResult} owner toOwner
  * @param {(error: string) => { list: Task[], error: string }} refuse
- * @returns {{ list: Task[], error?: string, info?: string }} */
-function redSliceOp(op, n, rules, now, refuse) {
+ * @returns {OpResult} */
+function redSliceOp(op, n, rules, owner, refuse) {
   const res = writeFlowRecord(op.issue ?? "", (flow) => markSliceRed(flow, n));
   if ("error" in res) return refuse(`op "flow" refused: ${res.error}`);
   const reds = sliceReds(res.state, n);
@@ -116,5 +125,5 @@ function redSliceOp(op, n, rules, now, refuse) {
   if (reds < RED_LIMIT)
     return { list: res.list, info: `${head}\n${flowLine(res.state, false, false, rules)}` };
   const why = `${name[0]?.toUpperCase()}${name.slice(1)} failed its checks ${reds === 2 ? "twice" : `${reds} times`} in Build.`;
-  return toOwner(res.list, op, why, head, rules, now);
+  return owner({ list: res.list, op, why, head });
 }

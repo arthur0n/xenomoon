@@ -458,6 +458,7 @@ function optionPick(at, rules, now) {
  * open or sent to Fix, else back to Publish, where the next publish call posts the "rejected"
  * receipt. `info` is what the orchestrator is told. Undefined for any other pick.
  * Whether the card is a P0 card is read from the card (isP0Card), never from the current review.
+ * When the next card cannot open (#350), nothing is saved: the old card stays open and the error says why.
  * @param {{ list: Task[], open: Task, card: Task, state: WaitFlow, text: string }} pick
  * @param {ProjectRules} rules @param {string} now
  * @returns {{ list: Task[], error?: string, info?: string, move?: { issue: string, to: string } } | undefined} */
@@ -478,6 +479,7 @@ function p0Pick({ list, open, card, state, text }, rules, now) {
   });
   if (res.step === "card") {
     const carded = withWaitCard(next, state.issue, now, card.agent, undefined, rules, card.askedBy); // prettier-ignore
+    if (!carded.card) return { list, error: `answer refused: the next card of ${issueLabel(state.issue)} did not open: ${carded.refusal ?? "no card was made."} Your answer was not saved and ${card.id} is still open.` }; // prettier-ignore
     const opened = { card: carded.card, forP0: !!nextP0(reviewOf(flow)) };
     return { list: carded.list, info: p0Told(res, text, state.issue, opened).info };
   }

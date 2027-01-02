@@ -157,6 +157,42 @@ test("red: the second red of the same slice moves the issue to waiting-owner wit
   assert.match(out, new RegExp(`Card ${card.id} is open for the owner: Slice 2 "Second" failed its checks twice`)); // prettier-ignore
 });
 
+/** The card of a used red limit refused (#350): no stored data makes it fail, so the opener is one
+ * that refuses. @param {{ issue: number, slice?: number }} op @param {[string, number]} want the
+ * line of the red and its count on disk @param {() => number | undefined} reds */
+async function refusedCard(op, [line, count], reds) {
+  const { sliceOp } = await import("../features/tasks/tasks-store.slice.js");
+  const refusal = 'card refused: it has no "upside" for "Go on at Build".';
+  const now = "2026-12-09T11:00:00Z";
+  const refused = (/** @type {import("../../lib/types.js").Task[]} */ list) => ({ list, refusal });
+  const res = sliceOp(store.readTasks(), { op: "flow", red: true, _by: "tester", ...op }, {}, now, refused); // prettier-ignore
+  assert.match(res.error ?? "", REFUSAL);
+  for (const said of [line, refusal, "the issue stays at Build; the next red tries the card again"])
+    assert.ok(res.error?.includes(said), `${said}\n${res.error}`);
+  assert.equal(flowOnDisk()?.at, "build");
+  assert.deepEqual(res.list, store.readTasks(), "the answer shows the board as saved");
+  assert.equal(store.readTasks().filter((x) => x.kind === "question").length, 0, "no wait card");
+  assert.equal(reds(), count, "the red is kept");
+}
+
+test("red: a refused card keeps the issue at Build with its reds; the next red opens the card (#350)", async () => {
+  await inBuild(84);
+  await red(2);
+  await refusedCard({ issue: 84, slice: 2 }, ["red 2 of 2", 2], () => flowOnDisk()?.design?.slices[1]?.reds); // prettier-ignore
+  assert.doesNotMatch(await red(2), REFUSAL);
+  assert.equal(flowOnDisk()?.at, "waiting-owner");
+  assert.match(store.openWaitCard(store.readTasks(), 84)?.why ?? "", /failed its checks 3 times/);
+});
+
+test("red small: a refused card keeps the issue at Build with its reds; the next red opens the card (#350)", async () => {
+  smallAt("build");
+  await smallRed();
+  await refusedCard({ issue: 84 }, ["red 2 of 2", 2], () => flowOnDisk()?.reds);
+  assert.doesNotMatch(await smallRed(), REFUSAL);
+  assert.equal(flowOnDisk()?.at, "waiting-owner");
+  assert.ok(store.openWaitCard(store.readTasks(), 84));
+});
+
 test("red: a later finished mark keeps the slice's red count", async () => {
   await inBuild(84);
   await red(1);

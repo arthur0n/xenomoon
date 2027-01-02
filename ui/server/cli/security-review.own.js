@@ -3,7 +3,8 @@
 // that merge, nor its hand-solved lines, nor the base commits it brings are reviewed here: they get
 // their own process. Our commits are grouped in runs, each reviewed as start..end:
 // - a line of our one-parent commits is one run: start = the first one's parent, end = the last
-//   one; a line ends at a merge and at a fork (a commit of ours with two or more children of ours);
+//   one; a line ends at a merge and at a fork (a commit of ours with two or more children in the
+//   range, an update merge counted too);
 // - a merge of ours (two parents) is a run of its own: start = git's own merge of its parents
 //   (`merge-tree --write-tree`; exit 1, a conflict, is valid), made a temp commit, end = the merge,
 //   so its hand-solved lines are in.
@@ -37,21 +38,23 @@ export function ownRuns(git, base, commit) {
   }
   const log = git(["rev-list", "--topo-order", "--reverse", "--parents", ...revs, "--"]);
   if (log.status !== 0) return { why: "git could not list our own commits" };
-  const ours = log.out
+  const all = log.out
     .split("\n")
     .map((l) => l.trim().split(" "))
-    .filter(([sha]) => sha && !notOurs.has(sha))
+    .filter(([sha]) => sha)
     .map(([sha = "", ...parents]) => ({ sha, parents }));
-  const runs = groupRuns(git, ours);
+  const ours = all.filter((c) => !notOurs.has(c.sha));
+  const runs = groupRuns(git, ours, all);
   return notCounted(ours, runs) ?? { runs };
 }
 
-/** Our commits in runs (see the head of this file), in the order of their first commit.
- * @param {GitRun} git @param {OwnCommit[]} ours @returns {OwnRun[]} */
-function groupRuns(git, ours) {
-  const own = new Set(ours.map((c) => c.sha));
+/** Our commits in runs (see the head of this file), in the order of their first commit. Children
+ * are counted over every commit of the range (`all`), update merges and base commits too: a line
+ * ends at any fork. @param {GitRun} git @param {OwnCommit[]} ours @param {OwnCommit[]} all
+ * @returns {OwnRun[]} */
+function groupRuns(git, ours, all) {
   /** @type {Map<string, number>} */ const kids = new Map();
-  for (const c of ours) for (const p of c.parents) if (own.has(p)) kids.set(p, (kids.get(p) ?? 0) + 1); // prettier-ignore
+  for (const c of all) for (const p of c.parents) kids.set(p, (kids.get(p) ?? 0) + 1);
   /** @type {OwnRun[]} */ const runs = [];
   /** @type {Map<string, OwnRun>} the line each one-parent commit of ours is in */
   const lineOf = new Map();

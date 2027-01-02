@@ -3,7 +3,7 @@
 // git's own merge, so its hand-solved lines are in. Throwaway git repos and a fake Claude only.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { gitIn, readRecord, recordPath, REVIEW_RULES } from "./security-review.js";
 import { securityReview } from "./security-review.cli.js";
@@ -103,6 +103,27 @@ test("a merge of ours solved by hand (git's merge-tree exits 1): its hand-solved
   assert.match(merge, /^-<<<<<<< /m, "git's own merge leaves the conflict as marks");
   assert.equal(calls.length, 4, "the line before the fork, each side, the merge");
   assert.ok(texts.every((x) => !x.includes("BASE_REPO_CODE")));
+});
+
+test("a fork through an update merge is read whole: a commit of ours with a child of ours and an update-merge child ends its line, and its added file is in a part", async (t) => {
+  const { dir } = repoFor(t);
+  write(dir, "added.js", "export const FORK_MARK = 1;\n");
+  commit(dir, "ours adds a file");
+  sh(dir, "branch", "other");
+  updateMerge(dir, { "lib/base.js": "export const BASE_REPO_CODE = 1;\n" });
+  chmodSync(path.join(dir, "added.js"), 0o755);
+  commit(dir, "ours after the update merge: a mode change only");
+  sh(dir, "checkout", "--quiet", "other");
+  sh(dir, "rm", "--quiet", "added.js");
+  commit(dir, "ours on the other line: the file removed");
+  sh(dir, "checkout", "--quiet", BRANCH);
+  mergeSolved(dir, ["other"], {}, "merge other, the file kept");
+  assert.ok(existsSync(path.join(dir, "added.js")), "the final tree keeps the file");
+  const { d, calls } = deps(dir, OK);
+  const out = await securityReview(d, BRANCH);
+  const inPart = shown(calls).some((x) => x.includes("+export const FORK_MARK = 1;"));
+  assert.ok(out.code !== 0 || inPart, `the review finished without the added file in a part:\n${shown(calls).join("\n====\n")}`); // prettier-ignore
+  assert.ok(shown(calls).every((x) => !x.includes("BASE_REPO_CODE")));
 });
 
 test("a commit of ours in no run (a merge of three parents): the review does not finish, nothing is saved, the push is still refused", async (t) => {

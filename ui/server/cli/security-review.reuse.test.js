@@ -142,6 +142,23 @@ test("a saved part file that does not parse is ignored: that part is reviewed an
   assert.equal(d3.calls.length, 0, "saved again");
 });
 
+test("a part shown in pieces is not reused: the same text with a real line break where the pieces were cut is reviewed", async (t) => {
+  const { dir } = repoFor(t);
+  const one = `// ${"c".repeat(20000)}PIECES_MARK();`;
+  const half = Math.ceil(one.length / 2);
+  write(dir, "long.js", `${one}\n`);
+  commit(dir, "one long line");
+  const d1 = deps(dir, MEDIUM);
+  assert.equal((await securityReview(d1.d, BRANCH)).code, 0);
+  assert.ok(d1.calls.map(partIn).join("").includes("PIECES_MARK"));
+  write(dir, "long.js", `${one.slice(0, half)}\n${one.slice(half)}\n`);
+  sh(dir, "commit", "--quiet", "-a", "--amend", "-m", "two lines");
+  const d2 = deps(dir, MEDIUM);
+  assert.equal((await securityReview(d2.d, BRANCH)).code, 0);
+  assert.ok(d2.calls.length >= 1, "reviewed, not reused");
+  assert.ok(d2.calls.map(partIn).join("").includes("PIECES_MARK"));
+});
+
 test("the key keeps a file's mode and drops only its blob ids: a symlink and a regular file with the same edit differ", async () => {
   const { keyText } = await import("./security-review.parts.reuse.js");
   const diff = (/** @type {string} */ ids, /** @type {string} */ mode) => `diff --git a/x b/x\nindex ${ids} ${mode}\n--- a/x\n+++ b/x\n@@ -1 +1 @@\n-a\n+b\n`; // prettier-ignore

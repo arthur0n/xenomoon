@@ -23,6 +23,7 @@ It runs on the owner's Claude plan. No API key is used. The code it reads goes t
   The review needs git 2.43 or newer for this; an older git stops it.
   A small change: the measured diff and Claude's own `git diff origin/HEAD...` run with the environment Claude gets, and must be exactly equal; otherwise the review stops.
 - `[code]` A part that did not change is not reviewed again. Each finished part is saved in the private folder, `<git folder>/xenomoon-security/parts/`, by its key: the review rules version and its text without line numbers and index lines. A binary file keeps its full blob ids in the key.
+  A part that shows a long line in pieces is never saved or reused.
   A later review of any commit reuses a part with the same key. The next review first makes the same groups of changes again, then packs the rest around them. A reused finding's line moves with its code. A reused high stays open: a reason is never carried to another commit.
   The saved parts have no end date. A saved part that cannot be read is reviewed again.
 - `[code]` The review reads only our own commits. When the range holds an update merge from the base repo, that merge, its hand-solved lines and the base commits it brings are not reviewed here: they get their own process.

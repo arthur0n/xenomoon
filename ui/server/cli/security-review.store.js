@@ -1,7 +1,8 @@
 // What the security review keeps in its private folder <git common dir>/xenomoon-security/ (#276),
 // beside the result files of security-review.js, never in git: each finished part
 // (parts/<key>.json, #345), reused by its content for any commit: its key is the rules version and
-// the part's text without line numbers and index lines (security-review.parts.reuse.js keyText);
+// the part's text without line numbers and index lines (security-review.parts.reuse.js keyText); a
+// part shown in pieces of a long line is never saved or reused;
 // the saved groups by their first piece (parts/groups-<piece>.json), so the next packing rebuilds
 // them; and the output and error output of a part whose two runs both failed
 // (<commit>.failed-<part>.log). No end date. Folder 0700, files 0600 (saveFile).

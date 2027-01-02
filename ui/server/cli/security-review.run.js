@@ -397,7 +397,8 @@ export function listParts(c, plans) {
   const all = plans.flatMap((plan) => plan.parts.map((p) => ({ plan, p })));
   return all.map(({ plan, p }, i) => {
     const hash = hashOf(p.norm);
-    return { name: `part ${i + 1} of ${all.length}`, plan, p, hash, saved: readPart(c, hash) };
+    // A part shown in pieces is never reused: its key does not keep where a line was cut.
+    return { name: `part ${i + 1} of ${all.length}`, plan, p, hash, saved: p.pieces ? null : readPart(c, hash) }; // prettier-ignore
   });
 }
 
@@ -434,7 +435,7 @@ async function runParts(deps, inClone, c, plans) {
       const r = await runTwice(deps, c, name, call, { diffLines: lineCount(p.text), big: false, partLines: p.text.split("\n"), cloneDir: plan.cloneDir }); // prettier-ignore
       if (!r.ok) return r;
       v = { findings: r.findings, usage: r.usage, claude: r.claude };
-      savePart(c, hash, { ...v, findings: placed(r.findings, p.text) }, p.group);
+      if (!p.pieces) savePart(c, hash, { ...v, findings: placed(r.findings, p.text) }, p.group);
     }
     findings.push(...v.findings);
     addUsage(usage, v.usage);

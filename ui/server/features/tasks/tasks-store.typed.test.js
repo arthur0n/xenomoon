@@ -18,7 +18,7 @@ const { answerTurn } = await import("../../core/session-client-messages.js");
 const { HOW_FAR_WHY, SETUP_QUESTIONS, howFarOptions, readWaysOfWorking } =
   await import("../../../lib/ways-of-working.js");
 const { asked } = await import("./question-test-support.js");
-const { answeredPreset } = await import("../../../lib/question-preset.js");
+const { answeredPreset, cardOption } = await import("../../../lib/question-preset.js");
 
 /** @typedef {import("../../../lib/types.js").Task} Task */
 
@@ -31,7 +31,7 @@ beforeEach(() => {
 
 /** File a how-far question for #7 with the real options; its id. */
 function howFar() {
-  const opts = howFarOptions(null).map(({ label, meaning }) => ({ label, meaning }));
+  const opts = howFarOptions(null).map(cardOption);
   const { list } = store.addQuestion(asked({ question: "How far does #7 go?", options: opts, now: NOW, preset: WANT, why: HOW_FAR_WHY })); // prettier-ignore
   return /** @type {Task} */ (list.at(-1)).id;
 }
@@ -39,7 +39,7 @@ function howFar() {
 /** File the `branches` setup question; its id. */
 function branches() {
   const q = SETUP_QUESTIONS.branches;
-  const opts = q.options.map(({ label, meaning }) => ({ label, meaning }));
+  const opts = q.options.map(cardOption);
   const { list } = store.addQuestion(asked({ question: q.question, options: opts, now: NOW, preset: { preset: "branches" }, why: q.why })); // prettier-ignore
   return /** @type {Task} */ (list.at(-1)).id;
 }
@@ -94,7 +94,7 @@ test("a setup card closed by Other refuses a later click (a stale tab): nothing 
   const kinds = Object.entries(SETUP_QUESTIONS).map(([kind, q]) => [
     kind,
     () => {
-      const opts = q.options.map(({ label, meaning }) => ({ label, meaning }));
+      const opts = q.options.map(cardOption);
       const preset = /** @type {Parameters<typeof asked>[0]["preset"]} */ (/** @type {unknown} */ ({ preset: kind })); // prettier-ignore
       const { list } = store.addQuestion(asked({ question: q.question, options: opts, now: NOW, preset, why: q.why })); // prettier-ignore
       return /** @type {Task} */ (list.at(-1)).id;

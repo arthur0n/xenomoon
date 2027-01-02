@@ -153,3 +153,38 @@ test("fix 2: Other unselected with words typed: Send waits; Other again sends th
   });
   assert.deepEqual(sent[0]?.payload, { values: { colour: "", parts: [] }, other: "neither" });
 });
+
+test("#350: each option and each tick box shows its upside and downside; a form without them looks as before", () => {
+  const both = { upside: "It is ready.", downside: "It is slow." };
+  const lines = ["Upside: It is ready.", "Downside: It is slow."];
+  const select = { ...INPUT.fields[0], options: INPUT.fields[0]?.options.map((o) => ({ ...o, ...both })) }; // prettier-ignore
+  const tick = { id: "docs", label: "Also the docs", type: "checkbox", ...both };
+  const draw = (/** @type {unknown[]} */ fields) =>
+    mount(<FormCard approval={approval({ ...INPUT, fields })} send={() => undefined} />).container;
+  const shown = draw([select, { ...select, id: "more", type: "multiselect" }, tick]);
+  const pairs = [...shown.querySelectorAll(".option-trade-off")].map((p) => [...p.children].map((c) => c.textContent)); // prettier-ignore
+  assert.deepEqual(pairs, [lines, lines, lines, lines, lines]);
+  const old = draw([INPUT.fields[0], { id: "docs", label: "Also the docs", type: "checkbox" }]);
+  assert.equal(old.querySelectorAll(".option-trade-off").length, 0);
+});
+
+test("#350: a pick on a confirm field comes back under the field's id, and with no pick Send waits", () => {
+  // What the form tool sends for a confirm field (form-tool.context.test.js checks that shape).
+  const picks = ["Right", "Something is wrong", "Not needed"].map((label) => ({ label, description: "d" })); // prettier-ignore
+  const fields = [{ id: "facts", label: "To confirm", type: "note", value: "Dark." }, { id: "ok", label: "Right?", type: "select", required: true, options: picks }]; // prettier-ignore
+  const a = approval({ ...INPUT, fields });
+  appStore.update((s) => ({ ...s, approvals: [a] }));
+  /** @type {Record<string, any>[]} */ const sent = [];
+  const { container } = mount(<FormCard approval={a} send={(m) => void sent.push(/** @type {any} */ (m))} />); // prettier-ignore
+  /** @param {string} label */
+  const click = (label) => {
+    act(() => {
+      buttonOf(container, label)?.click();
+    });
+  };
+  click("Send");
+  assert.equal(sent.length, 0);
+  click("Right");
+  click("Send");
+  assert.deepEqual(sent[0]?.payload, { values: { ok: "Right" } });
+});

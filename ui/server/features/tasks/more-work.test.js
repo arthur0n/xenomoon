@@ -6,7 +6,10 @@ import { realpathSync } from "node:fs";
 import { testTempDir } from "../../../lib/test-temp-dir.js";
 
 process.env.GAME_DIR = realpathSync(testTempDir("xeno-more-work-"));
-const { DEFAULT_PLACES, forgetAsked, moreWorkLine, placesTaken } = await import("./more-work.js");
+const { DEFAULT_PLACES, MORE_WORK_FORM, forgetAsked, moreWorkLine, placesTaken } =
+  await import("./more-work.js");
+const { formRefusal } = await import("../../mcp-tools/form-tool.js");
+const { assertTradeOffs } = await import("./question-test-support.js");
 const { objectiveLines } = await import("./flow-objective.js");
 
 /** @typedef {import("../../../lib/types.js").Task} Task */
@@ -159,4 +162,13 @@ test("one after the other: what runs goes on, nothing new starts beside it", () 
   assert.match(String(lines[0]), /^#1 is at Review/);
   assert.match(String(lines[1]), /^#2 is at Triage/);
   assert.equal(lines[2], "#3 waits: serial, behind #1");
+});
+
+test("#350: the form the line names opens through the form tool's check, and the line prints it whole", () => {
+  assert.equal(formRefusal(/** @type {import("../../../lib/types.js").FormSpec} */ (MORE_WORK_FORM)), undefined); // prettier-ignore
+  const options = MORE_WORK_FORM.fields[0]?.options ?? [];
+  assertTradeOffs(options, "more work");
+  const out = String(line({}));
+  for (const o of options)
+    assert.ok(out.includes(`{label:"${o.label}",description:"${o.description}",upside:"${o.upside}",downside:"${o.downside}"}`), o.label); // prettier-ignore
 });

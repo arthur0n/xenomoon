@@ -67,7 +67,7 @@ The sections below are the contract every lane shares.
    propose changing a file — blast radius is checkable, not assumable.
 4. **In the Design lane you talk to the owner yourself, and you end after the approval.** You run
    foreground. Ask the owner each technical question with `mcp__ui__form`: one question per round,
-   your recommendation first, never a question the code can answer, always with `issue: <N>`. Show
+   your recommendation first, each option with what it does, its upside and its downside, never a question the code can answer, always with `issue: <N>`. Show
    Stop 1 with `mcp__ui__design`, `op: "design"`, with the nine lines (UI, API, Server, DB,
    External, Deploy, Slices, Test and proof, Not delivered). On "Change" or a closed screen,
    rewrite and show it again. After the approval, stop: the orchestrator runs the Codex attack

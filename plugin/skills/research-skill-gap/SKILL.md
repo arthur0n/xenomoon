@@ -40,7 +40,8 @@ worth registering → propose the registry line in your verdict (human approves 
    the gap on its own.
 5. **Ask the human** (`mcp__ui__form` foreground / `mcp__ui__ask` backgrounded — see the
    charter's foreground-vs-background split). Read-only `note` with the verdict + evidence,
-   then a required `select`: adopt / reject / adopt-a-subset, your recommendation first.
+   then a required `select`: adopt / reject / adopt-a-subset, your recommendation first,
+   each with what it does, its upside and its downside.
    Cutting is the default: if the project doesn't need it _now_, recommend reject and note
    where the pattern lives for later.
 6. **On adopt — rewrite, never copy.** Write to the skill-writing doctrine

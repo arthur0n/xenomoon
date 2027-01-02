@@ -14,6 +14,7 @@ after(asProjectServer(undefined));
 const scratch = realpathSync(testTempDir("xeno-wait-restore-"));
 process.env.GAME_DIR = scratch;
 const store = await import("./tasks-store.js");
+const { meant } = await import("./question-test-support.js");
 const { restoreOtherWaitsOnBoard } = await import("./tasks-store.wait.restore.js");
 const { makeTurnEnd, countPushes } = await import("../../core/turn-end.js");
 const { installFeatures } = await import("../../start/install-features.js");
@@ -185,7 +186,7 @@ test("the agent acted: a moved issue, or a new open card naming the issue, gets 
   );
   assert.equal(board().filter((t) => t.wait === true && t.status !== "done").length, 0);
   otherAnswered("S1");
-  const filed = store.addQuestion({ question: "#84: which half first?", options: [{ label: "A", meaning: "the API half" }, { label: "B", meaning: "the page half" }], preset: { issue: 84 }, agent: "main", why: "The owner said split it.", now: NOW }); // prettier-ignore
+  const filed = store.addQuestion({ question: "#84: which half first?", options: meant(["A", "B"]), preset: { issue: 84 }, agent: "main", why: "The owner said split it.", now: NOW }); // prettier-ignore
   assert.equal(filed.refusal, undefined);
   assert.deepEqual(
     restoreOtherWaitsOnBoard(() => true, NOW),

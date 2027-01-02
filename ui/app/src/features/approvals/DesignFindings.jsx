@@ -6,6 +6,7 @@ import { cardView } from "./card-view.js";
 import { choiceOnWords } from "./card-rules.js";
 import { findingsScreen, missingAnswer, typedOnly } from "./design-rules.js";
 import { Choice, DesignActions, Labelled } from "./DesignCard.jsx";
+import OptionTradeOff from "../../components/OptionTradeOff.jsx";
 
 /** @typedef {import("../../core/state.js").Approval} Approval */
 /** @typedef {import("../../../../lib/types.js").DesignScreen} DesignScreen */
@@ -73,6 +74,7 @@ function FindingBlock({ f, who, value, invalid, disabled, blockRef, onPick }) {
       <Labelled label="What is wrong" text={f.wrong} />
       <Labelled label="What would happen" text={f.happens} />
       <Labelled label={`What ${who} suggests`} text={f.suggests} />
+      <OptionTradeOff upside={f.upside} downside={f.downside} />
       <ViewLine f={f} />
       <details className="design-original">
         <summary>{`${who}'s own text`}</summary>

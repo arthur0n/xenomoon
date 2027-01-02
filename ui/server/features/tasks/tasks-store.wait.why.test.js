@@ -12,7 +12,7 @@ import { move } from "./flow-machine.js";
 import { setFlow } from "./flow-task.js";
 import { assertTradeOffs } from "./question-test-support.js";
 import { repairWaits, withWaitCard } from "./tasks-store.wait.js";
-import { LOST_CARD_WHY, WAIT_WHY } from "./tasks-store.wait.why.js";
+import { cardRefused, LOST_CARD_WHY, WAIT_WHY } from "./tasks-store.wait.why.js";
 
 /** @typedef {import("../../../lib/types.js").Task} Task */
 const NOW = "2026-12-22T00:00:00.000Z";
@@ -151,4 +151,13 @@ test("the notification of a wait card stays its title (#211), never the why", ()
   const card = cardOn({ at: W, from: "build", waitWhy: "Only the owner has the test account." });
   const alerts = alertsOf([card]).filter((a) => a.kind === "question");
   assert.deepEqual(alerts.map((a) => a.text), ["#84 stopped at Build. Choose where it goes next."]); // prettier-ignore
+});
+
+test("the advice to send the why comes only when the why is what is missing (#350)", () => {
+  const flow = { at: W, from: "build" };
+  const noWhy = withWaitCard(boardWith(flow), 84, NOW, "dev");
+  assert.match(cardRefused(noWhy, 84), /no "why".*Send the why with the move: .*issue:84/);
+  const other = withWaitCard(boardWith(flow), 84, NOW, "dev", "w".repeat(501));
+  assert.match(cardRefused(other, 84), /^op "flow" refused: card refused: its "why" has 501/);
+  assert.doesNotMatch(cardRefused(other, 84), /Send the why/);
 });

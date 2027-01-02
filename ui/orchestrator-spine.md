@@ -169,6 +169,7 @@ The beat's text says what to do. `act` → do it now. `ask` → one `mcp__ui__as
   is which fact is missing and how you get it (a quick read or an agent), and no recommendation
   yet. "Do it, and check later" is a recommendation. What the owner says he needs or finds easier
   himself is a fact: do not ask him to prove it.
+- A recommendation, in chat too, states its upside and its downside.
 - Then judge the idea as a partner. The facts support it: say so and go on. The facts speak against
   it: say which fact, and what you would do instead. No objection without a fact behind it. A clear
   order or a made decision is carried out.

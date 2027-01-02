@@ -199,14 +199,15 @@ export function repairWaits(list, now, rulesOf) {
  * (#112 R11): a question task for the owner (`issue` and `wait` set, the allowed moves as options)
  * and `flow.wait.card` naming it. Same list (and no `card`) when nothing is opened. The card's
  * `why` (#230) is the server's own for its waits (cardShown), else the kept `flow.waitWhy`, else
- * `why`; a card without what it is about, a why or an option's meaning is not opened: `refusal`
- * (contextRefusal) names the missing part, the list unchanged.
+ * `why`; a card without what it is about, a why, or an option's meaning, upside or downside is not
+ * opened: `refusal` (contextRefusal) names the missing part, `noWhy` says the why is one of them, and
+ * the list is unchanged.
  * @param {Task[]} list @param {string | number | undefined} issue @param {string} now
  * @param {string | undefined} agent @param {string} [why] the why when the wait keeps none (a lost card)
  * @param {ProjectRules} [rules] the issue's rules, for where each option lands (waitOptions)
  * @param {string} [askedBy] the key of the session whose op opened the wait (#156), kept as the
  *   card's `askedBy` so the answer goes there; absent when no session caused it (a repair)
- * @returns {{ list: Task[], card?: string, refusal?: string }} */
+ * @returns {{ list: Task[], card?: string, refusal?: string, noWhy?: boolean }} */
 export function withWaitCard(list, issue, now, agent, why, rules = {}, askedBy) {
   const { key, open, state } = openFlowOf(list, issue);
   if (!key || !open || state?.at !== "waiting-owner") return { list };
@@ -232,7 +233,7 @@ export function withWaitCard(list, issue, now, agent, why, rules = {}, askedBy) 
     kind: /** @type {const} */ ("question"),
   };
   const refusal = contextRefusal({ about: spec.title, why: asked, options: spec.options });
-  if (refusal) return { list, refusal };
+  if (refusal) return { list, refusal, noWhy: !asked?.trim() };
   const card = { ...makeTask(list, spec, now), why: asked };
   const flow = { ...state, wait: { card: card.id } };
   const next = list.map((t) => (t.id === open.id ? { ...t, flow } : t));

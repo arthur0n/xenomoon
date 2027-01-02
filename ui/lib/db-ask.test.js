@@ -75,3 +75,11 @@ test("#333 the rule says schema change, names the record card, never who applies
   assert.match(DB_ASK_RULE, /A missing fact is asked as that fact, without asking a yes/);
   assert.doesNotMatch(DB_ASK_RULE, /\bCI\b|by hand/);
 });
+
+test("#350 questionTexts: an option's upside and downside, and a tick box's own, are read too", () => {
+  const pair = { upside: "The migration runs today.", downside: "It needs your yes." };
+  const ask = { question: "Go on?", options: [{ label: "Yes", meaning: "goes on", ...pair }] };
+  assert.equal(isDbAskIn(questionTexts(ask)), true);
+  const tick = { fields: [{ id: "t", type: "checkbox", label: "Go on", ...pair }] };
+  assert.equal(isDbAskIn(questionTexts(tick)), true);
+});

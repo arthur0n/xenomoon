@@ -35,7 +35,13 @@ import {
   SETUP_QUESTIONS,
 } from "../../lib/ways-of-working.js";
 import { projectBranchFacts } from "../../lib/git-branches.js";
-import { cardOption, isSetupPreset, MAX_MEANING, presetFields } from "../../lib/question-preset.js";
+import {
+  cardOption,
+  isSetupPreset,
+  MAX_MEANING,
+  MAX_TRADE_OFF,
+  presetFields,
+} from "../../lib/question-preset.js";
 import { issueTitle } from "../../lib/issue-title.js";
 import { issueLabel } from "../../lib/issue-ref.js";
 import { resolveToolIssue, toolIssueScope } from "./issue-ctx.js";
@@ -45,7 +51,7 @@ import { SPEND_COMMANDS_FIELD, spendQuestion } from "./ask-tool.spend.js";
 import { ISSUES_FIELD, askRemoval } from "./ask-tool.remove.js";
 
 /** @typedef {import("../../lib/types.js").QuestionPreset} QuestionPreset */
-/** @typedef {{ question?: string, why?: string, recommendation?: string, defaultAction?: string, options?: (string | { label: string, meaning?: string })[], issue?: number | string, repo?: string, kind?: QuestionPreset, suggest?: string, redo?: boolean, commands?: string[] }} AskInput */
+/** @typedef {{ question?: string, why?: string, recommendation?: string, defaultAction?: string, options?: import("../../lib/types.js").TaskOption[], issue?: number | string, repo?: string, kind?: QuestionPreset, suggest?: string, redo?: boolean, commands?: string[] }} AskInput */
 /** @typedef {{ content: { type: "text", text: string }[], isError: true }} ErrorResult */
 /** @typedef {{ id?: string } & import("../../lib/question-preset.js").WrittenOption} BuiltOption */
 /** @typedef {{ question: string, why: string, options: BuiltOption[] }} BuiltQuestion */
@@ -310,7 +316,7 @@ const ASK_DESCRIPTION =
   "relays the answer on a later turn. Do NOT wait on it — file the question, then " +
   "continue with your best judgment or wrap up. (Foreground agents that can pause " +
   "should use mcp__ui__form instead.) A free question needs `why` (why the owner is asked now) " +
-  "and a `meaning` on each option (what picking it does): one without them is refused, the " +
+  "and on each option a `meaning` (what picking it does), an `upside` and a `downside` (what the owner gains and loses): one without them is refused, the " +
   "refusal names the missing part, and nothing is filed. A question that names an issue is refused when that " +
   "issue is not at an owner stop. Fixed owner questions: pass `kind` (how-far + issue; way or " +
   "go-live, or the setup kinds develop, branches, worktree, default-stop, go-live, one at a time in that " +
@@ -421,12 +427,21 @@ export function makeAskTool(send, log, key) {
         ),
       options: z
         .array(
-          z.union([z.string(), z.object({ label: z.string(), meaning: z.string().optional() })]),
+          z.union([
+            z.string(),
+            z.object({
+              label: z.string(),
+              meaning: z.string().optional(),
+              upside: z.string().optional(),
+              downside: z.string().optional(),
+            }),
+          ]),
         )
         .optional()
         .describe(
-          "Optional answers the user can pick with one click, each { label, meaning }: the meaning " +
-            "says what picking it does. An option without a meaning is refused.",
+          "Optional answers the user can pick with one click, each { label, meaning, upside, downside }: " +
+            "what picking it does, what the owner gains and what he loses by it (the last two at " +
+            `most ${MAX_TRADE_OFF} characters each). An option without all of them is refused.`,
         ),
       issue: z
         .union([z.number(), z.string()])
@@ -452,7 +467,7 @@ export function makeAskTool(send, log, key) {
 }
 
 /** A free question: gated like before, then filed through the one card check (#230): no why or
- * an option without a meaning is refused, naming the missing part, and nothing is filed.
+ * an option without a meaning, an upside or a downside is refused, naming the missing part, and nothing is filed.
  * @param {(obj: import("../../lib/types.js").OutMsg) => void} send
  * @param {import("../core/connection.js").LiveSession["log"]} log
  * @param {AskInput & { _by?: string }} input @param {string} [key] the asking session's key */

@@ -181,3 +181,15 @@ test("the labels name Claude when it attacked and Codex when it did (#272)", () 
   assert.match(text("codex"), /Codex found nothing to change\./);
   assert.doesNotMatch(text("codex"), /Claude/);
 });
+
+test("#350: the upside and downside of a suggestion stand under it; a screen without them looks as before", () => {
+  const draw = (/** @type {Partial<FindingsScreen["findings"][number]>} */ over) =>
+    drawSending({ ...screen(), findings: [{ ...finding, ...over }] }).container;
+  const pair = draw({ upside: "No data is lost.", downside: "One more step." }).querySelector(".option-trade-off"); // prettier-ignore
+  assert.deepEqual(
+    [...(pair?.children ?? [])].map((c) => c.textContent),
+    ["Upside: No data is lost.", "Downside: One more step."],
+  );
+  assert.match(pair?.previousElementSibling?.textContent ?? "", /suggests/);
+  assert.equal(draw({}).querySelector(".option-trade-off"), null);
+});

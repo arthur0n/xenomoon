@@ -6,6 +6,7 @@ import { test, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, rmSync } from "node:fs";
 import path from "node:path";
+import { z } from "zod";
 import { testTempDir } from "../../lib/test-temp-dir.js";
 
 const scratch = testTempDir("xeno-designscreens-");
@@ -72,7 +73,10 @@ function makeOwner() {
   };
   /** @param {number} i @param {unknown} reply */
   const answer = (i, reply) => shown[i]?.resolve(reply);
-  return { call, shown, answer, published: () => published };
+  /** The input as the SDK hands it over: a field the schema does not know is dropped.
+   * @param {Record<string, unknown>} input */
+  const parse = (input) => z.object(tool.inputSchema).parse(input);
+  return { call, parse, shown, answer, published: () => published };
 }
 
 const DESIGN = { op: "design", issue: 84, lines: LINES, slices: SLICES };
@@ -347,4 +351,35 @@ void test("views: the reply has no Against line when every answer matches the vi
   const text = textOf(await pending);
   assert.match(text, /The owner answered the findings on #84/);
   assert.doesNotMatch(text, /Against your view/);
+});
+
+void test("findings (#350): a suggestion without a good upside and downside is refused by the finding's id, no screen; with both the screen carries them", async () => {
+  await attacked(84, FINDINGS);
+  const o = makeOwner();
+  const [first, ...rest] = FIND.findings;
+  const cases = /** @type {[Record<string, unknown>, RegExp][]} */ ([
+    [{ upside: undefined }, /the suggestion of F1 has no "upside"[;.]/],
+    [{ downside: " " }, /the suggestion of F1 has no "downside"[;.]/],
+    [{ upside: "u".repeat(141) }, /F1 has 141 characters in "upside" \(at most 140\)/],
+    [{ downside: "N/A." }, /F1 has only "N\/A\." as "downside"/],
+    [{ upside: "Same.", downside: "same." }, /F1 has the same text as "upside" and "downside"/],
+  ]);
+  for (const [over, part] of cases) {
+    const refused = o.call({ ...FIND, findings: [{ ...first, ...over }, ...rest] });
+    await new Promise((r) => setImmediate(r));
+    assert.equal(o.shown.length, 0, `no screen: ${String(part)}`);
+    const r = await refused;
+    assert.ok(isError(r), String(part));
+    assert.match(textOf(r), /^findings refused: the suggestion of F1/);
+    assert.match(textOf(r), part);
+  }
+  const pending = o.call(o.parse({ ...FIND, findings: [{ ...first, upside: " uF1 " }, ...rest] }));
+  await new Promise((r) => setImmediate(r));
+  const sent = /** @type {{ findings: { upside: string, downside: string }[] }} */ (/** @type {unknown} */ (o.shown[0]?.input)); // prettier-ignore
+  assert.deepEqual(
+    sent.findings.map((f) => [f.upside, f.downside]),
+    FINDINGS.map((f) => [`u${f.id}`, `d${f.id}`]),
+  );
+  o.answer(0, { cancelled: true });
+  await pending;
 });

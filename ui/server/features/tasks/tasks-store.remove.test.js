@@ -10,6 +10,7 @@ import { testTempDir } from "../../../lib/test-temp-dir.js";
 const scratch = testTempDir("xeno-remove-");
 process.env.GAME_DIR = scratch;
 const store = await import("./tasks-store.js");
+const { meant } = await import("./question-test-support.js");
 const { NO, YES, openRemoval } = await import("./tasks-store.remove.js");
 const { inBuild } = await import("../../mcp-tools/task-tool-test-support.js");
 
@@ -129,7 +130,7 @@ test("its open wait card and its unanswered How far close with it; other questio
   run({ op: "flow", issue: 84, to: "waiting-owner", why: "The owner holds the test account." });
   const wait = store.readTasks().find((t) => t.wait === true)?.id ?? "";
   const ask = (/** @type {number} */ n, /** @type {string} */ q) =>
-    store.addQuestion({ question: q, options: [{ label: "To proof", meaning: "goes to proof" }], agent: "main", now: NOW, preset: { preset: "how-far", repo: "acme/x", issue: n }, why: "The stop is the owner's." }); // prettier-ignore
+    store.addQuestion({ question: q, options: meant(["To proof"]), agent: "main", now: NOW, preset: { preset: "how-far", repo: "acme/x", issue: n }, why: "The stop is the owner's." }); // prettier-ignore
   ask(84, "How far does #84 go?");
   ask(85, "How far does #85 go?");
   run({ op: "flow", issue: 85 });

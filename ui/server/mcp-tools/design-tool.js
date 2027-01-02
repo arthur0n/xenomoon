@@ -34,6 +34,7 @@ import {
 import { checkEarlierKeep, shownNames } from "../features/tasks/design-record.keep.js";
 import { designRule, findingsRule, noOwner, showOrRule } from "./design-tool.rules.js";
 import { parseDesignPackages } from "../../lib/design-packages.js";
+import { SUGGESTION_FIELDS, suggestionProblems } from "./design-tool.suggestion.js";
 import { designOtherLine, findingsOther, otherText } from "./design-tool.other.js";
 
 /** @typedef {import("../../lib/types.js").FlowState} FlowState */
@@ -45,7 +46,7 @@ import { designOtherLine, findingsOther, otherText } from "./design-tool.other.j
 /** @typedef {import("../../lib/types.js").DesignKeep} DesignKeep */
 /** @typedef {{ content: { type: "text", text: string }[], isError?: true }} Result */
 /** @typedef {import("../../lib/types.js").FindingView} FindingView */
-/** @typedef {{ id: string, wrong: string, happens: string, suggests: string, view: FindingView["view"], why: string }} FindingInput */
+/** @typedef {{ id: string, wrong: string, happens: string, suggests: string, upside?: string, downside?: string, view: FindingView["view"], why: string }} FindingInput */
 /** @typedef {import("../features/tasks/design-publish.js").PublishResult} PublishResult */
 /** @typedef {NonNullable<FlowState["attack"]>} Attack */
 /** @typedef {{ id: string, by: "product-owner" | "senior-analyst", why: string }} DroppedView */
@@ -361,11 +362,12 @@ function findingsMismatch(saved, dropped, given) {
     unknown.length ? `not in the saved attack: ${list(unknown)}` : "",
     twice.length ? `sent more than once: ${list(twice)}` : "",
     blank.length ? `a blank sentence in: ${list(blank)}` : "",
+    ...suggestionProblems(rows),
     noView.length ? `no view "agree" or "disagree" in: ${list(noView)}` : "",
     noWhy.length ? `a blank why in: ${list(noWhy)}` : "",
   ].filter(Boolean);
   if (parts.length === 0) return undefined;
-  return `findings refused: ${parts.join("; ")}. Send each kept finding of the saved attack (${list(ids)}) once, with three plain sentences (wrong, happens, suggests) and your view: "agree" or "disagree" with one sentence why.`;
+  return `findings refused: ${parts.join("; ")}. Send each kept finding of the saved attack (${list(ids)}) once, with three plain sentences (wrong, happens, suggests), the upside and the downside of the suggestion, and your view: "agree" or "disagree" with one sentence why.`;
 }
 
 /**
@@ -405,6 +407,8 @@ async function showFindings(waitFor, agent, { issue, title, findings }, owner) {
         wrong: clean(g.wrong),
         happens: clean(g.happens),
         suggests: clean(g.suggests),
+        upside: clean(g.upside),
+        downside: clean(g.downside),
         original: f.text,
         view: g.view,
         why: clean(g.why),
@@ -533,7 +537,8 @@ const DESCRIPTION =
   'op "findings": after the design attack is saved, send each KEPT (not dropped) finding ' +
   "id once with " +
   "three plain sentences (wrong: what is wrong; happens: what happens because of it; suggests: " +
-  'what the reviewer suggests) and your view of it (view: "agree" or "disagree"; why: one sentence), ' +
+  "what the reviewer suggests), upside and downside (what the owner gains and loses by doing " +
+  'what it suggests) and your view of it (view: "agree" or "disagree"; why: one sentence), ' +
   "shown under the finding; a finding without a view or a why is refused. The owner answers " +
   '"change" or "leave" per finding and this tool writes his answers with your views; the reply ' +
   "names the findings he answered against your view. A dropped id is refused; when every finding " +
@@ -604,6 +609,7 @@ export function makeDesignTool(
             wrong: z.string().describe("What is wrong, one plain sentence"),
             happens: z.string().describe("What happens because of it, one plain sentence"),
             suggests: z.string().describe("What the reviewer suggests, one plain sentence"),
+            ...SUGGESTION_FIELDS,
             view: z
               .enum(["agree", "disagree"])
               .describe("Your view of the finding: agree (change the Design) or disagree"),

@@ -73,7 +73,7 @@ const trimmedOptions = (options) =>
 /** File an async question into `list` (changed in place), with addQuestion's dedup: a duplicate of
  * a still-open question of the same asker (any asker for a setup question, #327) refreshes its
  * options, its why and its asker (`askedBy`, when given, #156) instead of stacking a second record. `note`
- * is kept on a new record only. A question without a why, or with an option that has no meaning,
+ * is kept on a new record only. A question without a why, or with an option without a meaning, an upside or a downside,
  * is refused by the one card check (contextRefusal, #230) and nothing is filed.
  * @param {Task[]} list @param {QuestionSpec} spec
  * @returns {string | undefined} the refusal, or undefined when the question was filed */

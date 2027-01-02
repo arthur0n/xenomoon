@@ -32,6 +32,7 @@ const { checkHowFar } = await import("../../cli/issuekit-record.js");
 const { SETUP_QUESTIONS, developConfirmOption, readWaysOfWorking, writeWaysOfWorking } =
   await import("../../../lib/ways-of-working.js");
 const { asked, meant } = await import("./question-test-support.js");
+const { cardOption } = await import("../../../lib/question-preset.js");
 
 /** @typedef {import("../../../lib/types.js").Task} Task */
 
@@ -53,7 +54,7 @@ const label = (p, id) => SETUP_QUESTIONS[p].options.find((o) => o.id === id)?.la
 /** File a preset question and answer it the way the board does.
  * @param {"way" | "go-live"} preset @param {string} answer @param {string} [now] */
 function answer(preset, answer, now = "2026-12-04T00:00:00.000Z") {
-  const opts = SETUP_QUESTIONS[preset].options.map(({ label, meaning }) => ({ label, meaning }));
+  const opts = SETUP_QUESTIONS[preset].options.map(cardOption);
   const q = SETUP_QUESTIONS[preset];
   const { list } = store.addQuestion(asked({ question: q.question + now, options: opts, now, preset: { preset }, why: q.why })); // prettier-ignore
   const id = /** @type {Task} */ (list.at(-1)).id;
@@ -290,7 +291,7 @@ const lab = (k, id) => SETUP_QUESTIONS[k].options.find((o) => o.id === id)?.labe
 /** File a setup question (same title → the same open task) and answer it as the board does.
  * @param {Kind} kind @param {string} text @param {string} [now] */
 function say(kind, text, now = "2026-12-09T00:00:00.000Z") {
-  const opts = SETUP_QUESTIONS[kind].options.map(({ label, meaning }) => ({ label, meaning }));
+  const opts = SETUP_QUESTIONS[kind].options.map(cardOption);
   const q = SETUP_QUESTIONS[kind];
   const { list } = store.addQuestion(asked({ question: q.question, options: opts, now, preset: { preset: kind }, why: q.why })); // prettier-ignore
   const id = /** @type {Task} */ (list.filter((t) => t.preset === kind).at(-1)).id;
@@ -338,9 +339,9 @@ void test("a typed develop name is Other, nothing written; the confirm click on 
   assert.match(none.task.note ?? "", /^Other: nothing was recorded/);
   assert.equal(readWaysOfWorking(scratch), null);
   // The agent asks again with the confirm option (the ask tool adds it); its click records.
-  const confirm = /** @type {{ label: string, meaning: string }} */ (developConfirmOption("staging", "master")); // prettier-ignore
-  const opts = SETUP_QUESTIONS.develop.options.map(({ label, meaning }) => ({ label, meaning }));
-  const asked2 = store.addQuestion(asked({ question: SETUP_QUESTIONS.develop.question, options: [{ label: confirm.label, meaning: confirm.meaning }, ...opts], now: "2026-12-09T00:00:00.000Z", preset: { preset: "develop" }, why: SETUP_QUESTIONS.develop.why })); // prettier-ignore
+  const confirm = /** @type {import("../../../lib/question-preset.js").WrittenOption} */ (developConfirmOption("staging", "master")); // prettier-ignore
+  const opts = SETUP_QUESTIONS.develop.options.map(cardOption);
+  const asked2 = store.addQuestion(asked({ question: SETUP_QUESTIONS.develop.question, options: [cardOption(confirm), ...opts], now: "2026-12-09T00:00:00.000Z", preset: { preset: "develop" }, why: SETUP_QUESTIONS.develop.why })); // prettier-ignore
   const again = /** @type {Task} */ (asked2.list.at(-1)).id;
   assert.notEqual(again, none.task.id, "a new question: Other closed the first");
   const res = store.applyTaskOp({ op: "update", id: again, answer: confirm.label }, "2026-12-09T00:00:00.000Z", { by: "owner" }); // prettier-ignore
@@ -389,7 +390,7 @@ void test("on every setup kind, Other with a typed option label saves nothing (#
     ["go-live", "ci"],
     ["default-stop", "pr"],
   ])) {
-    const opts = SETUP_QUESTIONS[k].options.map(({ label, meaning }) => ({ label, meaning }));
+    const opts = SETUP_QUESTIONS[k].options.map(cardOption);
     const q = SETUP_QUESTIONS[k];
     const { list } = store.addQuestion(asked({ question: q.question, options: opts, now: "2026-12-09T00:00:00.000Z", preset: { preset: k }, why: q.why })); // prettier-ignore
     const qid = /** @type {Task} */ (list.filter((t) => t.preset === k).at(-1)).id;

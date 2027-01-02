@@ -43,8 +43,8 @@ normally apply silently.
 ## Every question carries your recommendation
 
 Grilling is not abdication: each form is a read-only `note` framing the branch and why
-it matters, then a `select` with your **recommended option first**, plus a
-free-expression option. The user decides; you still do the thinking.
+it matters, then a `select` with your **recommended option first**, each
+option with what it does, its upside and its downside, plus a free-expression option. The user decides; you still do the thinking.
 
 ## Capture
 
@@ -56,7 +56,8 @@ audit trail, not chat exhaust.
 
 Grilling ends when BOTH hold: no unresolved branch remains, AND the slice meets the
 bar — one builder, one task, one verify, one human look. Then confirm shared
-understanding with ONE final summary form (the agreed shape in five lines or fewer,
-yes/adjust). Only after that confirmation do you write the PRD. Ending on fuzzy
+understanding with ONE final summary form (a note with the agreed shape in five lines or
+fewer, then a `confirm` field). The note holds only what was agreed; a new suggestion is one more
+question before it. Only after that confirmation do you write the PRD. Ending on fuzzy
 "seems agreed" is premature completion; ending the moment both conditions hold is
 correct — grilling past shared understanding is form fatigue, not rigor.

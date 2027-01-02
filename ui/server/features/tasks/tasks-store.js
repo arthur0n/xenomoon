@@ -47,6 +47,7 @@ import {
   withWaitCard,
 } from "./tasks-store.wait.js";
 export { openWaitCard } from "./tasks-store.wait.js";
+import { cardRefused } from "./tasks-store.wait.why.js";
 import { adoptWrite } from "./tasks-store.wait.adopt.js";
 import { acceptRefusal } from "./tasks-store.wait.accept.js";
 import { cardAsks } from "./tasks-store.asks.js";
@@ -502,9 +503,7 @@ function flowMove(list, op, now, rules, publishDeps) {
   const res = withReopenNote(moved.error ? moved : { ...moved, list: asks.keep(moved.list) }, reopen.note); // prettier-ignore
   // Entering Waiting for the owner (a move or a forced budget stop) opens its card in the same write.
   const carded = withWaitCard(res.list, op.issue, now, op._by, undefined, rules, op._session);
-  // A plain wait with no `why` and no reason of the server's own: refused, nothing kept (#230).
-  if (carded.refusal)
-    return { list, error: `op "flow" refused: ${carded.refusal} Send the why with the move: {op:"flow", issue:${issueArg(op.issue)}, to:"waiting-owner", why:"<why the owner is asked now>"}.` }; // prettier-ignore
+  if (carded.refusal) return { list, error: cardRefused(carded, op.issue) };
   if (!carded.card) return res;
   const said = `Card ${carded.card} is open for the owner; the issue leaves the wait on the owner's answer there.`;
   return { ...res, list: carded.list, info: res.info ? `${res.info}\n${said}` : said };

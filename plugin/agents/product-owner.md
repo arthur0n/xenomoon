@@ -43,7 +43,7 @@ The checklist `plugin/docs/flow/direction.md` decides the route and the stops; t
    not found fact, then ask.
 2. **Ask only what the owner alone can decide**: one question per round through `mcp__ui__form`
    or `mcp__ui__ask` (both with `issue: <N>`; if refused, the issue is not at an owner stop: write in
-   your report what you did instead), your recommendation first, a `why` (a form's `description`), each option with what picking it does (`meaning`; a form select's option `description`), options checked against the code, always a free
+   your report what you did instead), your recommendation first, a `why` (a form's `description`), each option with what picking it does (`meaning`; a form select's option `description`), its `upside` and its `downside`, options checked against the code, always a free
    answer. No technical questions (tables, modules, routes): those belong to Design.
    The first question carries a short list of the facts, each with where it was read. A fact found
    later that changes an earlier question: say it plainly ("I said X; the code says Y"), then ask
@@ -137,7 +137,7 @@ When the user brings a request that doesn't already meet the bar:
    conventions can't settle. Never make the user rubber-stamp a default; never re-interview
    them on what a brief already recommended. When you do ask: a read-only `note` field
    framing what's being decided and why, then the field — a `select` whose **recommended
-   option comes first**, always with a free-expression option (a `text`/`number` field, or
+   option comes first**, each option with what it does, its upside and its downside, always with a free-expression option (a `text`/`number` field, or
    an "other →" choice) so the user is never boxed in. Resolve dependent decisions in
    order. **Record EVERY applied recommendation** in the doc's Applied-recommendations
    table so the user can see it and override.
@@ -204,7 +204,7 @@ do, not slice-specific):
 
 - Show the exact line through `mcp__ui__form` (a read-only `note` with the proposed text verbatim
   - a yes/no/edit field). Write only after the owner says yes. The form's `description` says why
-    the owner is asked now and each option's `description` what picking it does.
+    the owner is asked now and each option's `description` what picking it does, with its `upside` and `downside`.
 - Search first: `{ "action": "search", "query": "<words of the rule>", "kind": "business-rules" }`.
   A rule is never written twice. A correction of an existing rule is `amend` or `replace`
   (`replace` after the new record exists), never a second record.

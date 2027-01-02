@@ -15,7 +15,7 @@ Facts are your job. Decisions are the owner's.
 - `[judgment]` A question that rests on a wrong or not found fact is fixed or dropped before you ask.
 - `[judgment]` The first question carries a short list of the facts, each with where it was read.
 - `[judgment]` A fact found later that changes an earlier question: say it plainly ("I said X; the code says Y"), then ask again only the questions it changed.
-- `[judgment]` Ask only what the owner alone can decide. One question per round, your recommendation first, options checked against the code, and a free answer.
+- `[judgment]` Ask only what the owner alone can decide. One question per round, your recommendation first, options checked against the code, each with what it does, its upside and its downside, and a free answer.
 - `[judgment]` No technical questions to the owner (tables, modules, routes) and no detail of the solution (a rare case, the text of a button). Those belong to Design. A question is about the problem or the goal.
 - `[code]` Every question goes through a tool, never plain chat. One decision, one channel.
 - `[judgment]` Quote a business rule word for word. A paraphrase drifts.
@@ -24,7 +24,7 @@ Facts are your job. Decisions are the owner's.
 
 ## Stop: the owner confirms
 
-One short form: one note with a line per item, the owner's words quoted where they gave them, and one pick for all of it (right, something is wrong, not needed). Never a question per line. Nothing left open → this form is the only one. How far has no card of its own: it follows the project's default. The items:
+One short form: one note with a line per item, the owner's words quoted where they gave them, and under it one `confirm` field for all of it (the tool writes its picks: Right, Something is wrong, Not needed). Never a question per line. The note holds what he said and what you read; a suggestion goes in a select of its own on the same form. Nothing left open → this form is the only one. How far has no card of its own: it follows the project's default. The items:
 
 1. The goal.
 2. Each product decision.
@@ -36,13 +36,13 @@ One short form: one note with a line per item, the owner's words quoted where th
 
 The cause is written in the Triage record. The owner was not asked before it.
 
-- `[judgment]` One short form, and nothing else: the goal, what done is, the proof.
+- `[judgment]` One short form (a note and its `confirm`, as above), and nothing else: the goal, what done is, the proof.
 - `[judgment]` No product questions, no interview rounds, no fact check first. How far follows the project's default, as above.
 - `[judgment]` Each bug gets its own form, one issue at a time.
 
 ## Stop for a small change
 
-- `[judgment]` One short form, and nothing else: the goal, what done is, the proof.
+- `[judgment]` One short form (a note and its `confirm`, as above), and nothing else: the goal, what done is, the proof.
 - `[judgment]` Ask the full proof, as for an issue with no code: the page or the command. There is no Design to write it later.
 - `[judgment]` Each small change gets its own form.
 

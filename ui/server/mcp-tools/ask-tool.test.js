@@ -6,6 +6,7 @@ import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { z } from "zod";
 import { testTempDir } from "../../lib/test-temp-dir.js";
 
 /** @typedef {{ input: { fields: { id: string }[], issue?: number }, agent: string }} WaitPayload */
@@ -455,8 +456,8 @@ test("free question: no why, or an option without a meaning, is refused naming t
     { over: { why: "  " }, part: /no "why"/ },
     { over: { options: ["a"] }, part: /no a "meaning" .* for "a"/ },
     {
-      over: { options: [{ label: "a", meaning: "Picks a." }, { label: "b" }] },
-      part: /for "b"$|for "b"\./,
+      over: { options: [...meant(["a"]), { ...meant(["b"])[0], meaning: "" }] },
+      part: /for "b"\./,
     },
   ];
   for (const { over, part } of cases) {
@@ -553,3 +554,19 @@ function writeWorkspace() {
   mkdirSync(path.join(scratch, ".xenomoon"), { recursive: true });
   writeFileSync(path.join(scratch, ".xenomoon", "workspace.json"), JSON.stringify({ version: 1, repos })); // prettier-ignore
 }
+
+test("#350: through the real schema, an option without an upside or a downside is refused by name; with both it is stored", async () => {
+  const shape = z.object(makeAskTool(() => {}, /** @type {any} */ (() => {})).inputSchema);
+  const full = { label: "a", meaning: "Picks a.", upside: "It is ready.", downside: "It is slow." };
+  const { call, sent } = makeAsk();
+  for (const part of ["upside", "downside"]) {
+    const input = shape.parse({ question: "Refused?", why: ASK_WHY, recommendation: "a", options: [full, { ...full, label: "b", [part]: undefined }] }); // prettier-ignore
+    const r = await call(input);
+    assert.equal(isError(r), true, part);
+    assert.match(textOf(r), new RegExp(`^ask refused: card refused: "b" has no "${part}"\\.`));
+  }
+  assert.deepEqual(sent, []);
+  const ok = await call(shape.parse({ question: "Filed?", why: ASK_WHY, recommendation: "a", options: [full] })); // prettier-ignore
+  assert.equal(isError(ok), false, textOf(ok));
+  assert.deepEqual(onlyQuestion().options, [full]);
+});

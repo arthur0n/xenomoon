@@ -4,6 +4,7 @@
 // and a used budget keep theirs there too (tasks-store.slice.js, flow-machine.js overBudget).
 // tasks-store.wait.js cardShown picks one; ui/lib/card-context.js refuses a card with none.
 // Also what the owner gains and loses by each move a wait card offers (#350, moveTradeOff).
+import { issueArg } from "../../../lib/issue-ref.js";
 
 /** @typedef {import("../../../lib/question-preset.js").TradeOff} TradeOff */
 
@@ -59,3 +60,9 @@ export function moveTradeOff(to, { back, drops }) {
     }
   );
 }
+
+/** The refusal of a move whose card did not open; nothing is kept (#230). The why is the one part the
+ * caller can send, so that advice comes only when it is missing (#350).
+ * @param {{ refusal?: string, noWhy?: boolean }} carded @param {string | number | undefined} issue */
+export const cardRefused = ({ refusal, noWhy }, issue) =>
+  `op "flow" refused: ${refusal}${noWhy ? ` Send the why with the move: {op:"flow", issue:${issueArg(issue)}, to:"waiting-owner", why:"<why the owner is asked now>"}.` : ""}`; // prettier-ignore

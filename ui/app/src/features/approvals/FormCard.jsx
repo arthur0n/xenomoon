@@ -23,6 +23,7 @@ import {
 import { cardView } from "./card-view.js";
 import CardFrame from "./CardFrame.jsx";
 import { ChoiceButton, SendButton } from "./ChoiceSend.jsx";
+import OptionTradeOff from "../../components/OptionTradeOff.jsx";
 
 /** @typedef {import("../../core/state.js").Approval} Approval */
 /** @typedef {import("../../../../lib/types.js").FormField} FormField */
@@ -38,17 +39,20 @@ export const FORM_BUTTONS_MEANING =
 function FieldControl({ f, value, disabled, onChange }) {
   if (f.type === "checkbox") {
     return (
-      <label className="form-check">
-        <input
-          type="checkbox"
-          checked={value === true}
-          disabled={disabled}
-          onChange={(e) => {
-            onChange(e.target.checked);
-          }}
-        />
-        {f.label ?? f.id}
-      </label>
+      <>
+        <label className="form-check">
+          <input
+            type="checkbox"
+            checked={value === true}
+            disabled={disabled}
+            onChange={(e) => {
+              onChange(e.target.checked);
+            }}
+          />
+          {f.label ?? f.id}
+        </label>
+        <OptionTradeOff upside={f.upside} downside={f.downside} />
+      </>
     );
   }
   const label = (
@@ -78,7 +82,10 @@ function FieldControl({ f, value, disabled, onChange }) {
                 {opt.label}
               </ChoiceButton>
               {opt.description ? (
-                <span className="form-option-meaning">{opt.description}</span>
+                <div>
+                  <span className="form-option-meaning">{opt.description}</span>
+                  <OptionTradeOff upside={opt.upside} downside={opt.downside} />
+                </div>
               ) : null}
             </div>
           ))}

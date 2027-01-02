@@ -5,7 +5,7 @@ The Design owns: the facts read, the files of the change, the path to production
 
 ## Do
 
-- `[judgment]` Ask the owner a technical question with `mcp__ui__form`: one question per round, your recommendation first, always with `issue: <N>`.
+- `[judgment]` Ask the owner a technical question with `mcp__ui__form`: one question per round, your recommendation first, each option with what it does, its upside and its downside, always with `issue: <N>`.
 - `[check]` Records before code. Cite only lines you opened.
 - `[judgment]` Can the code, the contract, a business rule or an earlier answer of the owner answer the question? Read it, do not ask.
 - `[judgment]` Read only what settles the design. Do not wander the codebase.
@@ -83,8 +83,9 @@ Run by the orchestrator (the main session), not by the analyst. The analyst has 
 
 The orchestrator shows them, with `mcp__ui__design`, `op: "findings"`. The analyst is not part of it.
 
-- `[code]` The call carries `issue` and `findings`: one entry per KEPT finding, `{ id, wrong, happens, suggests, view, why }`. Every one dropped: send `findings: []`.
+- `[code]` The call carries `issue` and `findings`: one entry per KEPT finding, `{ id, wrong, happens, suggests, upside, downside, view, why }`. Every one dropped: send `findings: []`.
 - `[judgment]` The three sentences are plain: `wrong` what is wrong, `happens` what would happen, `suggests` what Codex suggests.
+- `[code]` `upside` and `downside`: what the owner gains and loses by doing what Codex suggests, in your own reading, each at most 140 characters. A finding without them is refused.
 - `[judgment]` `view` is the orchestrator's honest read after reading Codex's text: "agree" (the finding is right, change the Design) or "disagree". `why` is one sentence.
 - `[judgment]` A closed screen answers nothing: show the findings again.
 - `[judgment]` The owner answers each kept finding: "Change the design" or "Leave it". Nothing is applied before that.

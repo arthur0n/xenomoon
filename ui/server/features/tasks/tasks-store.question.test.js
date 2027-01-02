@@ -48,16 +48,19 @@ test("store: object options are clamped on a new question and on a coalesced ref
   const opts = Array.from({ length: 10 }, (_, i) => ({
     label: `${i}`.padEnd(200, "x"),
     meaning: "m".repeat(300),
+    upside: "u",
+    downside: "d",
   }));
+  const kept = { meaning: "m".repeat(300), upside: "u", downside: "d" };
   store.addQuestion(asked({ question: "Pick?", options: opts, now }));
   const fresh = store.readTasks()[0]?.options ?? [];
   store.addQuestion(asked({ question: "Pick?", options: [...opts, ...meant(["plain"])].slice(-3), now })); // prettier-ignore
   const refreshed = store.readTasks()[0]?.options ?? [];
   assert.equal(fresh.length, 8);
-  assert.deepEqual(fresh[0], { label: "0".padEnd(120, "x"), meaning: "m".repeat(300) });
+  assert.deepEqual(fresh[0], { label: "0".padEnd(120, "x"), ...kept });
   assert.deepEqual(refreshed, [
-    { label: "8".padEnd(120, "x"), meaning: "m".repeat(300) },
-    { label: "9".padEnd(120, "x"), meaning: "m".repeat(300) },
+    { label: "8".padEnd(120, "x"), ...kept },
+    { label: "9".padEnd(120, "x"), ...kept },
     ...meant(["plain"]),
   ]);
 });

@@ -109,10 +109,10 @@ Hermes call asks nothing. In the background it may be refused: then recommend th
 5. **Confirm before writing — one form, two fields per issue** (`mcp__ui__form`): a
    read-only `note` per issue (root cause + the EXACT proposed change, quoted) + a required
    `select` (actions, your recommendation first, each with a `description` of what picking it
-   does; the form's `description` says why the owner is asked now). "No change" needs no field. ~5 issues max
+   does, its `upside` and its `downside`; the form's `description` says why the owner is asked now). "No change" needs no field. ~5 issues max
    per form — needing more means you're over-triaging: extract the single lesson. If
    `mcp__ui__form` is unavailable or you are backgrounded, surface the decision with
-   `mcp__ui__ask` (with its `why` and a `meaning` on each option; or emit
+   `mcp__ui__ask` (with its `why` and a `meaning`, an `upside` and a `downside` on each option; or emit
    Issue/Suggestion/Action blocks) and return WITHOUT writing —
    your result must carry the complete proposed edits so the foreground apply needs zero
    re-work.

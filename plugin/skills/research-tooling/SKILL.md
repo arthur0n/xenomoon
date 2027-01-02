@@ -57,7 +57,8 @@ In this order — stop when you can write the definition:
    next session reuses.
 4. **Ask the human** (`mcp__ui__form` foreground / `mcp__ui__ask` backgrounded): read-only
    `note` with the verdict (capability, transport + why, build-thin vs lift, interface), then
-   a required `select` — adopt / reject / park, your recommendation first.
+   a required `select` — adopt / reject / park, your recommendation first, each with what it does,
+   its upside and its downside.
 5. **Hand off, build nothing.** On adopt, the definition's build task (in `## Context`) becomes a
    one-line task the orchestrator dispatches to the active domain's builder; registering the
    tool in the pack's registry is part of that build task.

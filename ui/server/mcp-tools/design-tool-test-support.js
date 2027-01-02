@@ -104,6 +104,8 @@ export const say = (id) => ({
   wrong: `w${id}`,
   happens: `h${id}`,
   suggests: `s${id}`,
+  upside: `u${id}`,
+  downside: `d${id}`,
   view: /** @type {const} */ ("agree"),
   why: `y${id}`,
 });

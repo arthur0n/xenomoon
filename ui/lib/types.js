@@ -88,7 +88,8 @@
  */
 
 // ---------- Forms & questions ----------
-/** @typedef {{ label: string, description?: string }} ChoiceOption */
+/** A pick: what it does (`description`), what the owner gains and loses by it (#350).
+ * @typedef {{ label: string, description?: string, upside?: string, downside?: string }} ChoiceOption */
 /** @typedef {{ question: string, options?: (string | ChoiceOption)[], multiSelect?: boolean }} Question */
 /** @typedef {"text" | "textarea" | "number" | "checkbox" | "select" | "multiselect" | "note"} FieldType */
 /**
@@ -100,6 +101,8 @@
  * @property {string} [placeholder]
  * @property {boolean} [required]
  * @property {string | number | boolean | string[]} [value]
+ * @property {string} [upside] - checkbox only: what the owner gains by ticking it (#350)
+ * @property {string} [downside] - checkbox only: what he loses by it
  */
 /** @typedef {{ title?: string, description?: string, fields?: FormField[] }} FormSpec */
 /** @typedef {{ content: string, status: "pending" | "in_progress" | "completed" }} Todo */
@@ -491,7 +494,7 @@
  * changed line ids, the indexes of the changed or new decisions to keep and the removed slices.
  * @typedef {(
  *   | { screen: "design", issue: number | string, title: string, lines: Array<{ id: string, label: string, text: string }>, slices: Array<{ n: number, title: string, text: string, together?: number[], approved?: true }>, loss: boolean, keep?: DesignKeep[], changed?: DesignChanged }
- *   | { screen: "findings", issue: number | string, title: string, findings: Array<{ id: string, serious: "must fix" | "should fix" | "small", wrong: string, happens: string, suggests: string, original: string, view: FindingView["view"], why: string }>, dropped?: Array<{ id: string, by: "product-owner" | "senior-analyst", why: string }>, reviewer?: string }
+ *   | { screen: "findings", issue: number | string, title: string, findings: Array<{ id: string, serious: "must fix" | "should fix" | "small", wrong: string, happens: string, suggests: string, upside?: string, downside?: string, original: string, view: FindingView["view"], why: string }>, dropped?: Array<{ id: string, by: "product-owner" | "senior-analyst", why: string }>, reviewer?: string }
  * )} DesignScreen */
 /** What a re-showing changed since the owner's approval (#292).
  * `removedKeep`: the approved decisions to keep this rewrite removes, by title (else sentence).

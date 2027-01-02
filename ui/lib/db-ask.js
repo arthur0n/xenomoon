@@ -46,20 +46,22 @@ export function ownerText(input) {
 /** A text or "". @param {unknown} v @returns {string} */
 const str = (v) => (typeof v === "string" ? v : "");
 
-/** The texts of a list of choices: a plain string, or a label with its meaning or description.
+/** The texts of a list of choices: a plain string, or a label with its meaning or
+ * description, its upside and its downside (#350).
  * @param {unknown} options @returns {string[]} */
 function choiceTexts(options) {
   if (!Array.isArray(options)) return [];
   /** @type {unknown[]} */ const list = options;
   return list.map((o) => {
     if (typeof o === "string") return o;
-    const c = /** @type {{ label?: unknown, meaning?: unknown, description?: unknown } | null} */ (o); // prettier-ignore
-    return [str(c?.label), str(c?.meaning), str(c?.description)].filter(Boolean).join("\n");
+    const c = /** @type {{ label?: unknown, meaning?: unknown, description?: unknown, upside?: unknown, downside?: unknown } | null} */ (o); // prettier-ignore
+    return [c?.label, c?.meaning, c?.description, c?.upside, c?.downside].map(str).filter(Boolean).join("\n"); // prettier-ignore
   });
 }
 
 /** The questions of an ask or a form, one text each with its own choices (#333): an ask's question
- * with its options; each form field that is not a note, its label with its options. Never read: a
+ * with its options; each form field that is not a note, its label (a tick box: with its upside and downside) with its
+ * options. Never read: a
  * form's title, description and notes; an ask's why, recommendation and defaultAction.
  * @param {unknown} input @returns {string[]} */
 export function questionTexts(input) {
@@ -70,11 +72,11 @@ export function questionTexts(input) {
   /** @param {unknown[]} parts */
   const join = (parts) => parts.map(str).filter(Boolean).join("\n");
   if (Array.isArray(i.fields)) {
-    /** @type {({ type?: unknown, label?: unknown, options?: unknown } | null)[]} */
+    /** @type {({ type?: unknown, label?: unknown, upside?: unknown, downside?: unknown, options?: unknown } | null)[]} */
     const fields = i.fields;
     return fields
       .filter((f) => f && typeof f === "object" && f.type !== "note")
-      .map((f) => join([f?.label, ...choiceTexts(f?.options)]));
+      .map((f) => join([f?.label, f?.upside, f?.downside, ...choiceTexts(f?.options)]));
   }
   return [join([i.question, ...choiceTexts(i.options)])];
 }

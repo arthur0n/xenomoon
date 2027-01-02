@@ -126,16 +126,35 @@ export const forgetAsked = () => {
   asked.clear();
 };
 
+/** A pick of the form below: so many at once. @param {number} n @param {string} upside @param {string} downside */
+const upTo = (n, upside, downside) => ({ label: `Up to ${n} at once`, description: `New issues start while fewer than ${n} run`, upside, downside }); // prettier-ignore
+
 /** The form the line names: the existing question form, one select; another number goes in the
  * form's own text box. */
-const FORM =
-  'title:"Add more work to the queue?", description:"Places are free: more issues can run while you answer", ' +
-  'fields:[{id:"more", label:"Add more work?", type:"select", required:true, options:[' +
-  '{label:"No", description:"Nothing is added"}, ' +
-  '{label:"One after the other", description:"What runs goes on; nothing new starts beside it"}, ' +
-  '{label:"Up to 2 at once", description:"New issues start while fewer than 2 run"}, ' +
-  '{label:"Up to 3 at once", description:"New issues start while fewer than 3 run"}, ' +
-  '{label:"Up to 5 at once", description:"New issues start while fewer than 5 run"}]}]';
+export const MORE_WORK_FORM = {
+  title: "Add more work to the queue?",
+  description: "Places are free: more issues can run while you answer",
+  fields: [
+    {
+      id: "more",
+      label: "Add more work?",
+      type: "select",
+      required: true,
+      options: [
+        { label: "No", description: "Nothing is added", upside: "You keep your attention on what already runs.", downside: "The free places stay empty while you answer." }, // prettier-ignore
+        { label: "One after the other", description: "What runs goes on; nothing new starts beside it", upside: "Few questions at a time, and the lowest use of your plan.", downside: "The new issues wait, so the whole list takes longest." }, // prettier-ignore
+        upTo(2, "A second issue moves while you answer the first.", "You get questions from two issues in the same period."), // prettier-ignore
+        upTo(3, "Several issues move at once and the list ends sooner.", "More questions reach you, and your plan is used faster."), // prettier-ignore
+        upTo(5, "The list ends soonest.", "The most questions for you, the fastest plan use and a slower machine."), // prettier-ignore
+      ],
+    },
+  ],
+};
+
+/** MORE_WORK_FORM as the line prints it: a tool input, without its outer braces. */
+const FORM = JSON.stringify(MORE_WORK_FORM)
+  .replace(/"(\w+)":/g, "$1:")
+  .slice(1, -1);
 
 /**
  * The one line of the board tool when there is room for more work and an interview comes next,

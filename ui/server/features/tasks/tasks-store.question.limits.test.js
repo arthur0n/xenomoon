@@ -9,7 +9,8 @@ import { MAX_MEANING } from "../../../lib/question-preset.js";
 /** @typedef {import("../../../lib/types.js").Task} Task */
 const NOW = "2026-12-22T00:00:00.000Z";
 const WHY = "The theme is built next and needs its colour.";
-const GOLD = { label: "Gold", meaning: "The theme uses the gold palette." };
+const BOTH = { upside: "It is ready now.", downside: "It is hard to read." };
+const GOLD = { label: "Gold", meaning: "The theme uses the gold palette.", ...BOTH };
 
 /** A question spec with the defaults. @param {Record<string, unknown>} over */
 const spec = (over) => ({ question: "Which colour?", agent: "main", now: NOW, why: WHY, options: [GOLD], ...over }); // prettier-ignore
@@ -18,9 +19,9 @@ test("a meaning padded with spaces is stored trimmed and whole; one too long onc
   /** @type {Task[]} */
   const list = [];
   const meaning = "The theme uses the bronze palette.";
-  const padded = { label: "Bronze", meaning: `${" ".repeat(300)}${meaning}` };
+  const padded = { label: "Bronze", meaning: `${" ".repeat(300)}${meaning}`, ...BOTH };
   assert.equal(fileQuestion(list, spec({ options: [GOLD, padded] })), undefined);
-  assert.deepEqual(list[0]?.options, [GOLD, { label: "Bronze", meaning }]);
+  assert.deepEqual(list[0]?.options, [GOLD, { label: "Bronze", meaning, ...BOTH }]);
   /** @type {Task[]} */
   const none = [];
   const long = { label: "Bronze", meaning: `  ${"b".repeat(MAX_MEANING + 1)}  ` };
@@ -50,7 +51,7 @@ test("a why over the limit is refused naming it, on a new question and on the du
 test("an option keeps its upside and downside, trimmed, on a new question and on a refresh (#350)", () => {
   /** @type {Task[]} */
   const list = [];
-  const first = { ...GOLD, upside: "It is ready now.", downside: "It is hard to read." };
+  const first = GOLD;
   assert.equal(fileQuestion(list, spec({ options: [{ ...first, upside: ` ${first.upside} ` }] })), undefined); // prettier-ignore
   assert.deepEqual(list[0]?.options, [first]);
   const next = { ...first, downside: "It costs a new palette." };

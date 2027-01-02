@@ -116,7 +116,7 @@ Only Proof delivers an issue to DONE. Done is live and confirmed working, live w
 ## Several issues at once
 
 - `[judgment]` A request that says bug or outage opens no shape form: its issues run parallel, 3 at once, each on the bug route.
-- `[judgment]` Any other request that names several issues and gives no shape: ask once with `mcp__ui__form`, naming no issue. Two fields: the shape, parallel (recommended) or serial, and how many issues at once (3 recommended); the form's `description` says why the owner is asked now and each select option's `description` what picking it does. One issue: ask nothing. A shape the owner states is followed without asking.
+- `[judgment]` Any other request that names several issues and gives no shape: ask once with `mcp__ui__form`, naming no issue. Two fields: the shape, parallel (recommended) or serial, and how many issues at once (3 recommended); the form's `description` says why the owner is asked now and each select option's `description` what picking it does, with its `upside` and `downside`. One issue: ask nothing. A shape the owner states is followed without asking.
 - `[judgment]` Then call the tasks tool's op `objective` with `tag:{shape, limit, issues}`, the issues in the request's order. Then call op `next` with no issue.
 - `[code]` Op `next` with no issue gives one line per issue: move now, over the guideline, behind another issue for the owner's answer, behind another issue for Commit and Publish, or done.
 - `[judgment]` The tool gives guidance and refuses nothing. The lines are lines to follow by your own decision, and the number at once is a guideline.
@@ -128,7 +128,7 @@ Only Proof delivers an issue to DONE. Done is live and confirmed working, live w
 - `[judgment]` Serial shape: one issue travels its whole flow before the next starts.
 - `[code]` After op `flow` or `next` on an issue at Direction or Design, the board tool can add one line that starts with `MORE WORK:`. It comes only to the main agent, at most once a day per chat while the project server runs, when places are free and no issue of the parallel list can still start.
   It does not come while a bug's issue of this chat is at Triage or Direction, or waits from one of them: a bug's first form is its short form.
-- `[judgment]` On that line, check the open issues first. When none can start, show nothing. When one can, show `mcp__ui__form` before the interview: title "Add more work to the queue?", picks No, One after the other, Up to 2, 3 or 5 at once (another number goes in the text box).
+- `[judgment]` On that line, check the open issues first. When none can start, show nothing. When one can, show before the interview the `mcp__ui__form` that the line writes out, as it is: title "Add more work to the queue?", picks No, One after the other, Up to 2, 3 or 5 at once (another number goes in the text box).
 - `[judgment]` No: add nothing. One after the other: op `objective` with tag `{shape:"serial", limit:1, issues:[running, then new]}`; what runs goes on, the new issues wait. A number: op `objective` with tag `{shape:"parallel", limit:<number>, issues:[running, then new]}`, then op `next` with no issue, and start in the background each issue whose line reads `#N start: …` before the interview opens. Issues marked done or dropped stay out of the list. Every gate and every owner approval stays as it is.
 
 ## The owner stops, and nothing else

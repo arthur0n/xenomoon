@@ -67,6 +67,16 @@ test("#350: a pair over the limit, a filler or the same text twice is a problem;
   ]);
 });
 
+test("#350: a text nobody can see is no text, and the length counts every space the card keeps", () => {
+  assert.match(withPair({ upside: "\u200b\u3164", downside: "b" }), /"Stop" has no "upside"/);
+  assert.match(withPair({ upside: "...", downside: "b" }), /"Stop" has no "upside"/);
+  assert.match(withPair({ upside: "n/\u200ba", downside: "b" }), /only "n\/a" as "upside"/);
+  assert.match(withPair({ upside: "faster", downside: "fas\u200bter" }), /the same text/);
+  assert.match(withPair({ upside: "Saves \u200b time", downside: "Saves\ntime" }), /the same text/);
+  const wide = `a${" ".repeat(140)}b`;
+  assert.match(withPair({ upside: wide, downside: "b" }), /142 characters in "upside"/);
+});
+
 test("#350: a tick box needs both texts and no meaning; one refusal names every missing part", () => {
   assert.equal(contextRefusal({ ...FULL, ticks: [{ label: "Also the docs", ...BOTH }] }), undefined); // prettier-ignore
   const r = contextRefusal({ about: "x", options: ["Plain"], ticks: [{ label: "Also the docs" }] });

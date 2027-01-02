@@ -112,8 +112,11 @@ export default function BoardAskCard({ task, send, refusals = 0 }) {
           );
           return o.meaning ? (
             <div key={o.label} className="approval-mini-row wait-option">
-              {button} <span className="wait-option-meaning">{o.meaning}</span>
-              <OptionTradeOff upside={o.upside} downside={o.downside} />
+              {button}
+              <div className="wait-option-text">
+                <span className="wait-option-meaning">{o.meaning}</span>
+                <OptionTradeOff upside={o.upside} downside={o.downside} />
+              </div>
             </div>
           ) : (
             button

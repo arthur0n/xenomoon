@@ -16,18 +16,24 @@ export const MAX_WHY = 500;
 /** A text that says nothing: "none" or "n/a", any case, with or without a final dot. */
 const FILLER = /^(none|n\/a)\.?$/i;
 
+/** What the owner can read of a text: characters that draw nothing are left out, white space is one
+ * space; "" when no letter and no digit is left. @param {unknown} v @returns {string} */
+function readable(v) {
+  if (typeof v !== "string") return "";
+  const t = v.replace(/(?!\s)[\p{C}\p{Default_Ignorable_Code_Point}]/gu, "").replace(/\s+/g, " ").trim(); // prettier-ignore
+  return /[\p{L}\p{N}]/u.test(t) ? t : "";
+}
+
 /** What is wrong with an upside and downside pair (#350), one phrase each, [] when it is good: a
  * part missing, over MAX_TRADE_OFF characters once trimmed (never cut), only a filler, or the same
- * text in both (case and spaces ignored). Used for an option and for a finding's suggestion.
+ * text in both (case, spaces and unseen characters ignored). Used for an option and for a finding's suggestion.
  * @param {{ upside?: unknown, downside?: unknown }} pair @returns {string[]} */
 export function tradeOffProblems(pair) {
-  /** @param {unknown} v */
-  const text = (v) => (typeof v === "string" ? v.trim().replace(/\s+/g, " ") : "");
-  const parts = { upside: text(pair.upside), downside: text(pair.downside) };
+  const parts = { upside: readable(pair.upside), downside: readable(pair.downside) };
   const problems = Object.entries(parts).flatMap(([part, t]) => {
     if (!t) return [`no "${part}"`];
-    if (t.length > MAX_TRADE_OFF)
-      return [`${t.length} characters in "${part}" (at most ${MAX_TRADE_OFF})`];
+    const sent = String(pair[/** @type {"upside" | "downside"} */ (part)]).trim().length;
+    if (sent > MAX_TRADE_OFF) return [`${sent} characters in "${part}" (at most ${MAX_TRADE_OFF})`];
     return FILLER.test(t) ? [`only "${t}" as "${part}"`] : [];
   });
   const same = parts.upside !== "" && parts.upside.toLowerCase() === parts.downside.toLowerCase();

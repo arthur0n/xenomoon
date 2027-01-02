@@ -14,3 +14,9 @@
   color: var(--text-2);
   white-space: pre-wrap;
 }
+
+/* What a pick does, with its upside and downside under it: shrinks and wraps beside the button. */
+.wait-option-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}

@@ -31,8 +31,8 @@ export function packageOptions(state) {
   if (!ask) return undefined;
   const step = DISPLAY_NAMES[state.from ?? ""] ?? state.from;
   return [
-    { to: PACKAGE_YES, label: "Yes, run it", meaning: `this exact command may run in ${ask.cwd} while the issue stays at ${step}`, upside: "The work goes on at once with the package change it asks for.", downside: "The project's packages change in a way nobody looked at in the approved Design." }, // prettier-ignore
-    { to: PACKAGE_NO, label: "No", meaning: `this command is refused; the issue goes back to ${step}`, upside: "The project's packages stay as the approved Design has them.", downside: "The agent must find another way, which can take longer or stop the issue again." }, // prettier-ignore
+    { to: PACKAGE_YES, label: "Yes, run it", meaning: `this exact command may run in ${ask.cwd} while the issue stays at ${step}`, upside: "The work goes on at once with the package change it asks for.", downside: "The project's packages change, and a new or newer package can bring its own faults." }, // prettier-ignore
+    { to: PACKAGE_NO, label: "No", meaning: `this command is refused; the issue goes back to ${step}`, upside: "The project's packages stay as they are now.", downside: "The agent must find another way, which can take longer or stop the issue again." }, // prettier-ignore
   ];
 }
 
